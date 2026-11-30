@@ -134,6 +134,7 @@ public abstract class RegressionTestBase extends OpMode {
         if (!Double.isNaN(alliance.autoGoalSplitY)) {
             turret.setSecondaryGoal(alliance.useSecondaryGoalAt(pose.y()));
         }
+        turret.applyXZoneGoal(pose.x(), pose.y());
         if (gamepad2.options) {
             turret.resetEncoder();
         }
@@ -182,7 +183,7 @@ public abstract class RegressionTestBase extends OpMode {
         telemetry.addData("VELOCITY target / actual", "%.0f / %.0f  %s", TARGET_VELOCITY, velocity,
                 ready ? "READY" : "recovering");
         telemetry.addData("Steps", "dpad up/down +-%.0f, right/left +-%.0f", BIG_STEP, SMALL_STEP);
-        telemetry.addData("Goal", turret.isTargetingSecondaryGoal() ? "SECONDARY" : "PRIMARY");
+        telemetry.addData("Goal", "%.2f, %.2f", turret.getGoalX(), turret.getGoalY());
         telemetry.addData("X / Y / heading", "%.1f / %.1f / %.1f deg", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Turret angle / target", "%.1f / %.1f", turret.getAngle(), turret.getTargetAngle());
         telemetry.addData("Samples (square = save, share = clear)", samples.size());

@@ -31,11 +31,12 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *           dpad down = zero turret (current position = straight forward)
  * The turret auto-aims at the goal every loop (unless locked or homing).
  *
- * HOMING (gamepad2 circle): goal tracking is paused and the turret runs on raw power. It spins CLOCKWISE fast
- * (TURRET_HOME_FAST_POWER) until the magnet switch (REV Touch Sensor TURRET_LIMIT) reads pressed, backs off
- * counter-clockwise TURRET_HOME_BACKOFF_DEG, then comes back in clockwise slowly (TURRET_HOME_POWER) so it always hits
- * the same (left) edge. There it is told it is at TURRET_LIMIT_ANGLE_DEG, which wipes out the drift from belt/gear
- * skipping, and tracking resumes. (If it starts on the magnet it skips the fast part and just backs off first.)
+ * HOMING (gamepad2 circle): goal tracking is paused and the turret runs on raw power. It drives quickly (by encoder,
+ * shortest way) to TURRET_HOME_STAGE_DEG counter-clockwise of the magnet, then creeps CLOCKWISE (TURRET_HOME_POWER)
+ * until the magnet switch (REV Touch Sensor TURRET_LIMIT) reads pressed, so it always hits the same (left) edge. There
+ * it is told it is at TURRET_LIMIT_ANGLE_DEG, which wipes out the drift from belt/gear skipping, and tracking resumes.
+ * If it ends up on the magnet it backs off TURRET_HOME_BACKOFF_DEG first. If the magnet isn't where expected (drift of
+ * more than TURRET_HOME_MISS_DEG), it sweeps clockwise fast to find it, backs off, and creeps in again.
  * No magnet within HOMING_TIMEOUT_MS = the turret stops and the screen shows "TURRET HOMING FAILED" (circle = retry).
  * If the switch is missing from the robot config, circle does nothing.
  *
@@ -51,7 +52,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     /** Give up (TURRET HOMING FAILED) if the magnet isn't found this long after homing starts. */
     public static final long HOMING_TIMEOUT_MS = 15000;
 
-    private enum Homing { NO_SWITCH, IDLE, FAST_SEEK, BACKING_OFF, SEEKING, HOMED, FAILED }
+    private enum Homing { NO_SWITCH, IDLE, STAGING, FAST_SEEK, BACKING_OFF, SEEKING, HOMED, FAILED }
 
     private TouchSensor magSwitch; // configured as "REV Touch Sensor"; isPressed() = magnet detected
     private DcMotorEx turretMotor;
@@ -59,6 +60,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     private long homingStartMs;
     private int backoffRefTicks; // back off TURRET_HOME_BACKOFF_DEG from here (Integer.MIN_VALUE = not set yet)
     private double lastHomeCorrectionDeg = Double.NaN;
+    private double stageTargetDeg; // STAGING drives here
+    private double seekStartDeg;   // angle where the current creep started
     private boolean lastGamepad2Options = false;
     // ========================================================
 
@@ -220,6 +223,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             turret.toggleGoal();
         }
         lastGamepad2Options = gamepad2.options;
+        turret.applyXZoneGoal(pose.x(), pose.y()); // past the x limits the zone goal wins over primary/secondary
 
         // Turret: auto-aim at the goal (A/B picked by the robot's side of the halfway mark). dpad left/right = trim
         // Drift correction (left = CCW, right = CW):
@@ -319,7 +323,10 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         telemetry.addData("Turret angle / target", "%.1f / %.1f", turret.getAngle(), turret.getTargetAngle());
         telemetry.addData("Turret ticks", turret.getRawTicks());
         telemetry.addData("Turret trim (deg)", "%.1f", turret.getTrim());
-        telemetry.addData("Goal", turret.isTargetingSecondaryGoal() ? "SECONDARY" : "PRIMARY");
+        telemetry.addData("Goal", "%s (%.2f, %.2f)",
+                pose.x() < alliance.lowXLimit ? "LOW X ZONE" : pose.x() > alliance.highXLimit ? "HIGH X ZONE"
+                        : turret.isTargetingSecondaryGoal() ? "SECONDARY" : "PRIMARY",
+                turret.getGoalX(), turret.getGoalY());
         telemetry.addData("Distance to goal (in)", "%.1f", distance);
         telemetry.addData("X / Y (in)", "%.2f / %.2f", pose.x(), pose.y());
         telemetry.addData("Heading (deg)", "%.2f", Math.toDegrees(pose.heading()));
@@ -335,14 +342,20 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     }
 
     private boolean isHoming() {
-        return homing == Homing.FAST_SEEK || homing == Homing.BACKING_OFF || homing == Homing.SEEKING;
+        return homing == Homing.STAGING || homing == Homing.FAST_SEEK || homing == Homing.BACKING_OFF
+                || homing == Homing.SEEKING;
     }
 
     private void beginHoming() {
         if (magSwitch == null) return;
         homingStartMs = System.currentTimeMillis();
         backoffRefTicks = Integer.MIN_VALUE;
-        homing = magnetDetected() ? Homing.BACKING_OFF : Homing.FAST_SEEK;
+        double angle = turret.getAngle();
+        double toStage = (TURRET_LIMIT_ANGLE_DEG + TURRET_HOME_STAGE_DEG - angle) % 360.0; // shortest way there
+        if (toStage > 180) toStage -= 360;
+        if (toStage < -180) toStage += 360;
+        stageTargetDeg = angle + toStage;
+        homing = magnetDetected() ? Homing.BACKING_OFF : Homing.STAGING;
     }
 
     /** Power in the angle frame (+ = counter-clockwise, - = clockwise); applies the turret's power sign. */
@@ -364,8 +377,29 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             homing = Homing.FAILED;
             return false;
         }
+        if (homing == Homing.STAGING) {
+            // 1) Drive by encoder to just counter-clockwise of where the magnet should be.
+            double error = stageTargetDeg - turret.getAngle();
+            double speed = turretMotor.getVelocity() / TURRET_TICKS_PER_DEGREE; // deg/s, + = CCW
+            boolean slow = Math.abs(speed) < TURRET_STALL_SPEED_DEG_PER_SEC;
+            if (Math.abs(error) > TURRET_HOME_STAGE_TOLERANCE_DEG) {
+                double power = TURRET_KP * error - TURRET_KD * speed;
+                if (slow && Math.abs(power) < TURRET_MIN_POWER) power = Math.signum(error) * TURRET_MIN_POWER;
+                turretAnglePower(Math.max(-TURRET_HOME_STAGE_POWER, Math.min(TURRET_HOME_STAGE_POWER, power)));
+                return false;
+            }
+            if (!slow) { // brake first, so the creep never hits the magnet at speed
+                turretMotor.setPower(0);
+                return false;
+            }
+            if (magnetDetected()) {
+                homing = Homing.BACKING_OFF;
+            } else {
+                startCreep();
+            }
+        }
         if (homing == Homing.FAST_SEEK) {
-            // 1) Spin clockwise fast until the magnet shows up (rough position only: too fast to be exact).
+            // Only if the creep missed: spin clockwise fast until the magnet shows up (rough position only).
             if (!magnetDetected()) {
                 turretAnglePower(-Math.abs(TURRET_HOME_FAST_POWER));
                 return false;
@@ -374,19 +408,19 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             homing = Homing.BACKING_OFF;
         }
         if (homing == Homing.BACKING_OFF) {
-            // 2) Go counter-clockwise off the magnet and TURRET_HOME_BACKOFF_DEG past where it was found (or past where
+            // Go counter-clockwise off the magnet and TURRET_HOME_BACKOFF_DEG past where it was found (or past where
             // it cleared, if homing started on it), so the slow clockwise seek always comes into the same (left) edge.
             int ticks = turretMotor.getCurrentPosition();
             if (backoffRefTicks == Integer.MIN_VALUE && !magnetDetected()) backoffRefTicks = ticks;
             boolean farEnough = backoffRefTicks != Integer.MIN_VALUE && !magnetDetected()
-                    && Math.abs(ticks - backoffRefTicks) >= TURRET_HOME_BACKOFF_DEG * TURRET_TICKS_PER_DEGREE;
+                    && ticks - backoffRefTicks >= TURRET_HOME_BACKOFF_DEG * TURRET_TICKS_PER_DEGREE; // CCW only
             if (!farEnough) {
                 turretAnglePower(Math.abs(TURRET_HOME_BACKOFF_POWER));
                 return false;
             }
-            homing = Homing.SEEKING;
+            startCreep();
         }
-        // 3) SEEKING: slow raw power clockwise until the magnet is detected = the exact home edge
+        // 2) SEEKING: creep clockwise until the magnet is detected = the exact home edge
         if (magnetDetected()) {
             turretMotor.setPower(0);
             double before = turret.getAngle();
@@ -397,8 +431,18 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             homing = Homing.HOMED;
             return true;
         }
+        if (seekStartDeg - turret.getAngle() > TURRET_HOME_STAGE_DEG + TURRET_HOME_MISS_DEG) {
+            backoffRefTicks = Integer.MIN_VALUE;
+            homing = Homing.FAST_SEEK; // not where the encoder said: go find it
+            return false;
+        }
         turretAnglePower(-Math.abs(TURRET_HOME_POWER));
         return false;
+    }
+
+    private void startCreep() {
+        seekStartDeg = turret.getAngle();
+        homing = Homing.SEEKING;
     }
 
     @Override

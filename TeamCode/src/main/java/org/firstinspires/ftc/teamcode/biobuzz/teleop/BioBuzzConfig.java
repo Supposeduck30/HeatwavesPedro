@@ -74,18 +74,25 @@ public final class BioBuzzConfig {
      * fast pass is less exact. Max error is about half of this.
      */
     public static final double TURRET_REHOME_MAX_STEP_DEG = 4.0;
-    /** Clockwise seek power for start / button homing. Slow and constant (the finder sweep was 0.15). TUNE */
-    public static final double TURRET_HOME_POWER = 0.15;
+    /** Clockwise creep power onto the magnet edge. Raise = faster, lower if "Last home correction" jumps around. TUNE */
+    public static final double TURRET_HOME_POWER = 0.2;
+    /** Teleop homing first drives (by encoder, shortest way) to this far counter-clockwise of the magnet edge... */
+    public static final double TURRET_HOME_STAGE_DEG = 12.0;
+    /** ...at up to this power... */
+    public static final double TURRET_HOME_STAGE_POWER = 0.7;
+    /** ...and starts creeping once within this many degrees of it. */
+    public static final double TURRET_HOME_STAGE_TOLERANCE_DEG = 5.0;
+    /** Creeping this far past the expected edge with no magnet = the angle is way off, so do a full fast sweep. */
+    public static final double TURRET_HOME_MISS_DEG = 30.0;
     /**
-     * Fast clockwise power for the FIRST part of homing: spins quickly to find the magnet roughly, then the turret backs
-     * off and comes back in slowly at TURRET_HOME_POWER for the exact edge. Raise if it's still slow, lower if it
-     * slams/overshoots a lot. TUNE
+     * Fast clockwise sweep, only used when the magnet isn't where the encoder says: finds it roughly, then the turret
+     * backs off and creeps in at TURRET_HOME_POWER for the exact edge. TUNE
      */
     public static final double TURRET_HOME_FAST_POWER = 0.4;
     /** Counter-clockwise back-off power, used when homing starts while already on the magnet. */
-    public static final double TURRET_HOME_BACKOFF_POWER = 0.2;
+    public static final double TURRET_HOME_BACKOFF_POWER = 0.35;
     /** How far past the magnet to back off (CCW) before seeking clockwise. */
-    public static final double TURRET_HOME_BACKOFF_DEG = 20.0;
+    public static final double TURRET_HOME_BACKOFF_DEG = 8.0;
     /** Give up if seeking clockwise goes this far without finding the magnet (more than one full turn). */
     public static final double TURRET_HOME_MAX_SEEK_DEG = 400.0;
     /** Give up if backing off goes this far and the magnet still reads as detected. */
@@ -100,10 +107,12 @@ public final class BioBuzzConfig {
     public static final double TURRET_POWER_SIGN = -1.0;
     // Softened 2026-11-20 (was KP 0.065, KD 0.004, max 1.0, min 0.08, deadband 0.10, which buzzed: one encoder tick is ~0.64 deg).
     public static final double TURRET_KP        = 0.04; // TUNE
-    public static final double TURRET_KD        = 0.0005; // TUNE (was 0.0015; encoder-tick velocity is noisy and D was cancelling the small-error push)
+    public static final double TURRET_KD        = 0.001; // TUNE (higher = less overshoot)
     public static final double TURRET_MAX_POWER = 0.8;
     /** Minimum power to overcome friction while still outside the deadband. TUNE (was 0.10; turret stalled ~3 deg short, so friction needs more) */
     public static final double TURRET_MIN_POWER = 0.16;
+    /** TURRET_MIN_POWER only applies below this turret speed, so it doesn't cancel the braking while it's moving. TUNE */
+    public static final double TURRET_STALL_SPEED_DEG_PER_SEC = 80.0;
     public static final double TURRET_DEADBAND_DEG = 1.0; // ~1.5 encoder ticks (was 0.7)
 
     /** How fast gamepad2 dpad left/right moves the trim. */
@@ -156,9 +165,10 @@ public final class BioBuzzConfig {
 
     // ================= FLOWER =================l
     public static final String FLOWER = "Flower1";
-    /** Default position. */
-    public static final double FLOWER_REST   = 0.32;
-    public static final double FLOWER_ACTIVE = 0.59;
+    /** Raised (default, set on init). */
+    public static final double FLOWER_REST   = 0.0;
+    /** Down. */
+    public static final double FLOWER_ACTIVE = 0.644;
     /** Second flower servo. Name must match the robot config; positions are placeholders until tuned. */
     public static final String FLOWER2 = "Flower2";
     public static final double FLOWER2_REST   = 0.32;

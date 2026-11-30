@@ -18,20 +18,25 @@ public enum BioBuzzAlliance {
     //   RED : y > 70 -> secondary (57.47, 74.7),  y <= 70 -> primary (59.47, 65.3)
     //   BLUE: y <= 70 -> secondary (83.78, 62.506), y > 70  -> primary (83.78, 77.494)   (see useSecondaryGoalAt)
     //          primary goal    secondary goal   start pose (x, y, heading deg)   park pose (x, y, heading deg)   vel regression A, B, C         start trim   reset pose (gamepad1 triangle)   relocalize pose (gamepad1 dpad up)   shoot far pose (left bumper)   shoot close pose (right bumper)
+    // vel regression C: 177.5342, lowered to 147.5342 on 2026-11-25, raised back by 30 on 2026-11-29.
     // Start pose = the Solo2 auto start SPOT (BioBuzzAutoSolo2Blue/Red START_X/Y), used by teleop when no auto ran first.
     // Heading = the robot facing UP the field toward its goal (Red 90, Blue 270), NOT the auto's 180 / 0 (that is the
     // robot placed sideways). The heading must match how the robot is set down, or the turret aims off by the difference.
     // (x/y were swapped before 2026-11-24: Red teleop thought it was at the blue start spot.)
     BLUE(  83.78, 77.494,    83.78, 62.506,    86.7161, 133.9505, 270,     38.8, 31.5, 0,     -0.251195, 36.6639, 177.5342,   0.0,
-            new Pose(7, 9, Math.toRadians(90)),
-            new Pose(57.6, 133.8, Math.toRadians(270)),
+            new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
+            new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(60.35, 7, Math.toRadians(90)),  new Pose(60.35, 137, Math.toRadians(270)),
-            70.0, false),
+            70.0, false,
+            //  x limit, goal at y <= 70, goal at y > 70      (RED's x zones rotated 180 deg)
+            54.0,  96.22, 59.3,  93.83, 86.3,     110.0, 77.3, 59.3,   76.88, 86.3),
     RED( 59.47, 65.3,   57.47, 74.7,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   -0.251195, 36.6639, 177.5342,   0.0,
-            new Pose(144 - 7, 144 - 9, Math.toRadians(270)),
-            new Pose(144 - 57.6, 144 - 133.8, Math.toRadians(90)),
+            new Pose(7.49, 58.16, Math.toRadians(0)),
+            new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(144 - 60.35, 144 - 7, Math.toRadians(270)),  new Pose(144 - 60.35, 144 - 137, Math.toRadians(90)),
-            70.0, true);  // same x, each 7 in from its wall (was 59.09, 7 and 61.60, 119.46)
+            70.0, true,   // same x, each 7 in from its wall (was 59.09, 7 and 61.60, 119.46)
+            //  x limit, goal at y <= 70, goal at y > 70      (first set: x < 34, second: x > 90)
+            34.0,  67.12, 57.7,  66.7, 84.7,      90.0,  50.17, 57.7,  47.78, 84.7);
     public final double primaryGoalX, primaryGoalY;
     public final double secondaryGoalX, secondaryGoalY;
     public final Pose startPose;
@@ -55,6 +60,13 @@ public enum BioBuzzAlliance {
     public final boolean secondaryAboveSplit;
     /** Starting turret aim trim in degrees. */
     public final double startTrimDeg;
+    /**
+     * Teleop: while the robot's x is below lowXLimit, aim at the low x goal instead of the primary/secondary goal.
+     * "Below" = used at y <= autoGoalSplitY, "Above" = used at y > autoGoalSplitY.
+     */
+    public final double lowXLimit, lowXBelowGoalX, lowXBelowGoalY, lowXAboveGoalX, lowXAboveGoalY;
+    /** Same, while the robot's x is above highXLimit. */
+    public final double highXLimit, highXBelowGoalX, highXBelowGoalY, highXAboveGoalX, highXAboveGoalY;
 
     BioBuzzAlliance(double primaryGoalX, double primaryGoalY,
                     double secondaryGoalX, double secondaryGoalY,
@@ -63,7 +75,21 @@ public enum BioBuzzAlliance {
                     double velA, double velB, double velC,
                     double startTrimDeg,
                     Pose resetPose, Pose relocalizePose, Pose shootFarPose, Pose shootClosePose,
-                    double autoGoalSplitY, boolean secondaryAboveSplit) {
+                    double autoGoalSplitY, boolean secondaryAboveSplit,
+                    double lowXLimit, double lowXBelowGoalX, double lowXBelowGoalY,
+                    double lowXAboveGoalX, double lowXAboveGoalY,
+                    double highXLimit, double highXBelowGoalX, double highXBelowGoalY,
+                    double highXAboveGoalX, double highXAboveGoalY) {
+        this.lowXLimit = lowXLimit;
+        this.lowXBelowGoalX = lowXBelowGoalX;
+        this.lowXBelowGoalY = lowXBelowGoalY;
+        this.lowXAboveGoalX = lowXAboveGoalX;
+        this.lowXAboveGoalY = lowXAboveGoalY;
+        this.highXLimit = highXLimit;
+        this.highXBelowGoalX = highXBelowGoalX;
+        this.highXBelowGoalY = highXBelowGoalY;
+        this.highXAboveGoalX = highXAboveGoalX;
+        this.highXAboveGoalY = highXAboveGoalY;
         this.autoGoalSplitY = autoGoalSplitY;
         this.secondaryAboveSplit = secondaryAboveSplit;
         this.resetPose = resetPose;

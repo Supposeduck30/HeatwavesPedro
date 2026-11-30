@@ -106,6 +106,33 @@ public class BioBuzzTurret {
         return targetingSecondaryGoal;
     }
 
+    /**
+     * Teleop only: past the alliance's x limits, aim at that zone's goal (its own one on each side of the y split);
+     * in between, aim at the primary/secondary goal.
+     * Call every loop, after setSecondaryGoal / toggleGoal (which would otherwise replace the zone goal).
+     */
+    public void applyXZoneGoal(double robotX, double robotY) {
+        boolean above = robotY > alliance.autoGoalSplitY;
+        if (robotX < alliance.lowXLimit) {
+            goalX = above ? alliance.lowXAboveGoalX : alliance.lowXBelowGoalX;
+            goalY = above ? alliance.lowXAboveGoalY : alliance.lowXBelowGoalY;
+        } else if (robotX > alliance.highXLimit) {
+            goalX = above ? alliance.highXAboveGoalX : alliance.highXBelowGoalX;
+            goalY = above ? alliance.highXAboveGoalY : alliance.highXBelowGoalY;
+        } else {
+            goalX = targetingSecondaryGoal ? alliance.secondaryGoalX : alliance.primaryGoalX;
+            goalY = targetingSecondaryGoal ? alliance.secondaryGoalY : alliance.primaryGoalY;
+        }
+    }
+
+    public double getGoalX() {
+        return goalX;
+    }
+
+    public double getGoalY() {
+        return goalY;
+    }
+
     // ================= STATE =================
     /** Continuous turret angle in degrees (can go past +-360). */
     public double getAngle() {
@@ -387,7 +414,7 @@ public class BioBuzzTurret {
 
         if (Math.abs(error) <= TURRET_DEADBAND_DEG) {
             power = 0;
-        } else if (Math.abs(power) < TURRET_MIN_POWER) {
+        } else if (Math.abs(velocity) < TURRET_STALL_SPEED_DEG_PER_SEC && Math.abs(power) < TURRET_MIN_POWER) {
             power = Math.signum(error) * TURRET_MIN_POWER;
         }
 
