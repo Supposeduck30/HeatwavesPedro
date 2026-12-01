@@ -93,8 +93,18 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     private long lastNanos = 0;
     private double velX = 0, velY = 0;
 
+    /** true = field-centric driving (stick up = away from the driver, whatever way the robot faces). */
+    private final boolean fieldCentric;
+    /** Field-centric: how far "stick up" is turned clockwise from the alliance start heading (radians). */
+    private static final double FIELD_CENTRIC_ROTATION_CW = Math.toRadians(90);
+
     protected BioBuzzTeleOpV2Base(BioBuzzAlliance alliance) {
+        this(alliance, false);
+    }
+
+    protected BioBuzzTeleOpV2Base(BioBuzzAlliance alliance, boolean fieldCentric) {
         this.alliance = alliance;
+        this.fieldCentric = fieldCentric;
     }
 
     @Override
@@ -198,7 +208,20 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             follower.setPose(alliance.resetPose);
         }
 
-        follower.manual(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x);
+        double driveForward = -gamepad1.left_stick_y;
+        double driveStrafe  = -gamepad1.left_stick_x;
+        if (fieldCentric) {
+            // "Stick up" = the alliance start heading rotated 90 deg clockwise (Red 90 -> 0, Blue 270 -> 180).
+            // Rotate the stick from that frame into the robot's frame using the odometry heading.
+            double driverHeading = alliance.startPose.heading() - FIELD_CENTRIC_ROTATION_CW;
+            double theta = follower.pose().heading() - driverHeading;
+            double cos = Math.cos(theta), sin = Math.sin(theta);
+            double f = driveForward * cos + driveStrafe * sin;
+            double s = -driveForward * sin + driveStrafe * cos;
+            driveForward = f;
+            driveStrafe = s;
+        }
+        follower.manual(driveForward, driveStrafe, -gamepad1.right_stick_x);
 
         // Velocity estimate (field frame) for shot leading
         long nowNanos = System.nanoTime();
@@ -279,7 +302,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         // Shooter: the flywheel always runs at the PIDF target
         double velocity = shooter.getVelocity();
         double distance = turret.getDistanceToGoal(pose);
-        double shooterTarget = Math.max(0, Math.min(MAX_SHOOTER_VELOCITY,
+        double shooterTarget = Math.max(MIN_SHOOTER_VELOCITY, Math.min(MAX_SHOOTER_VELOCITY,
                 alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET));
         shooter.setVelocity(shooterTarget);
 

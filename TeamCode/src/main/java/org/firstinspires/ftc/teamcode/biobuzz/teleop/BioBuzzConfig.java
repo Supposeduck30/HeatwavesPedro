@@ -114,6 +114,12 @@ public final class BioBuzzConfig {
     /** TURRET_MIN_POWER only applies below this turret speed, so it doesn't cancel the braking while it's moving. TUNE */
     public static final double TURRET_STALL_SPEED_DEG_PER_SEC = 80.0;
     public static final double TURRET_DEADBAND_DEG = 1.0; // ~1.5 encoder ticks (was 0.7)
+    /**
+     * Static-friction feedforward: added (in the direction of the error) whenever outside the deadband, so the final
+     * few degrees don't slowly creep in. Added 2026-11-30. TUNE: raise if it still creeps at the end, lower if it
+     * overshoots / buzzes around the target. 0 = old behaviour.
+     */
+    public static final double TURRET_KS = 0.10;
 
     /** How fast gamepad2 dpad left/right moves the trim. */
     public static final double TURRET_TRIM_RATE_DEG_PER_SEC = 10.0;
@@ -140,6 +146,11 @@ public final class BioBuzzConfig {
     public static final double SHOOTER_VELOCITY_SCALE = 3.0;
     /** Safety cap on the final target (ticks/s). Above the motor's real max it just means full power. */
     public static final double MAX_SHOOTER_VELOCITY = 2300;
+    /**
+     * Floor on the regression target (ticks/s): close to the goal the regression drops toward its C term, so the
+     * flywheel never targets less than this and spin-up stays quick. Teleop + 3 Tip auto.
+     */
+    public static final double MIN_SHOOTER_VELOCITY = 1200;
     /** Telemetry says READY when the flywheel is within this many ticks/s of the target. */
     public static final double SHOOTER_READY_TOLERANCE = 50;
 

@@ -15,8 +15,11 @@ public enum BioBuzzAlliance {
 
     // GOALS (primary, secondary): the y split is 70, and the teleop switches
     // between them by the robot's y (autoGoalSplitY = 70). The field is rotated 180 deg, not mirrored, so the rule differs:
-    //   RED : y > 70 -> secondary (57.47, 74.7),  y <= 70 -> primary (59.47, 65.3)
+    //   RED : y > 70 -> secondary (59.47, 79.7),  y <= 70 -> primary (59.47, 65.3)
     //   BLUE: y <= 70 -> secondary (83.78, 62.506), y > 70  -> primary (83.78, 77.494)   (see useSecondaryGoalAt)
+    //   RED secondary goals (main + x zones) = the primary ones reflected across y = 70 (same x, y -> 140 - y),
+    //   then all moved up 5 in y (2026-11-30).
+    //   BLUE: the y > 70 goals are the tuned ones; the y <= 70 goals are them reflected down across y = 70 (same rule).
     //          primary goal    secondary goal   start pose (x, y, heading deg)   park pose (x, y, heading deg)   vel regression A, B, C         start trim   reset pose (gamepad1 triangle)   relocalize pose (gamepad1 dpad up)   shoot far pose (left bumper)   shoot close pose (right bumper)
     // vel regression C: 177.5342, lowered to 147.5342 on 2026-11-25, raised back by 30 on 2026-11-29.
     // Start pose = the Solo2 auto start SPOT (BioBuzzAutoSolo2Blue/Red START_X/Y), used by teleop when no auto ran first.
@@ -29,14 +32,16 @@ public enum BioBuzzAlliance {
             new Pose(60.35, 7, Math.toRadians(90)),  new Pose(60.35, 137, Math.toRadians(270)),
             70.0, false,
             //  x limit, goal at y <= 70, goal at y > 70      (RED's x zones rotated 180 deg)
-            54.0,  96.22, 59.3,  93.83, 86.3,     110.0, 77.3, 59.3,   76.88, 86.3),
-    RED( 59.47, 65.3,   57.47, 74.7,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   -0.251195, 36.6639, 177.5342,   0.0,
+            // y <= 70 zone goals = the y > 70 ones reflected across y = 70 (same x, y -> 140 - y), 2026-11-30
+            54.0,  93.83, 53.7,  93.83, 86.3,     110.0, 76.88, 53.7,   76.88, 86.3),
+    RED( 59.47, 65.3,   59.47, 79.7,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   -0.251195, 36.6639, 177.5342,   0.0,
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(144 - 60.35, 144 - 7, Math.toRadians(270)),  new Pose(144 - 60.35, 144 - 137, Math.toRadians(90)),
             70.0, true,   // same x, each 7 in from its wall (was 59.09, 7 and 61.60, 119.46)
             //  x limit, goal at y <= 70, goal at y > 70      (first set: x < 34, second: x > 90)
-            34.0,  67.12, 57.7,  66.7, 84.7,      90.0,  50.17, 57.7,  47.78, 84.7);
+            // y > 70 zone goals = the y <= 70 ones reflected across y = 70 (same x, y -> 140 - y), then +5 y, 2026-11-30
+            34.0,  67.12, 57.7,  67.12, 87.3,      90.0,  50.17, 57.7,  50.17, 87.3);
     public final double primaryGoalX, primaryGoalY;
     public final double secondaryGoalX, secondaryGoalY;
     public final Pose startPose;

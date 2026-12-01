@@ -410,7 +410,9 @@ public class BioBuzzTurret {
         lastNanos = now;
 
         double velocity = (current - previousAngleDeg) / dt;
-        double power = TURRET_KP * error - TURRET_KD * velocity;
+        // Static-friction feedforward (KS) is always added outside the deadband, so the last few degrees get a real
+        // push instead of the P term fading to nothing and the turret creeping in on TURRET_MIN_POWER.
+        double power = Math.signum(error) * TURRET_KS + TURRET_KP * error - TURRET_KD * velocity;
 
         if (Math.abs(error) <= TURRET_DEADBAND_DEG) {
             power = 0;
