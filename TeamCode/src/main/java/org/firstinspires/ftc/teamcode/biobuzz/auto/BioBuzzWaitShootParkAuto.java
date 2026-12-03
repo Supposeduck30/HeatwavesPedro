@@ -18,6 +18,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.PIDFShooter;
 import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterControl;
 import org.firstinspires.ftc.teamcode.biobuzz.teleop.BioBuzzPose;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
 /**
  * Same curve as {@link BioBuzzMoveAuto}, but: wait WAIT_SEC at the start pose, shoot the preload from there,
@@ -64,7 +65,7 @@ public class BioBuzzWaitShootParkAuto extends OpMode {
     public void init() {
         follower = Constants.create(hardwareMap);
 
-        shooter  = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter  = ShooterMotor.get(hardwareMap);
         intake   = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker  = hardwareMap.get(Servo.class, BLOCKER);

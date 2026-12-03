@@ -13,6 +13,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
 /**
  * Teleop used at the BioBuzz scrimmage (carried over from the other repo, logic unchanged).
@@ -46,7 +47,7 @@ public class ScrimmageTeleop extends OpMode {
         flower = hardwareMap.get(Servo.class, FLOWER);
         transfer = hardwareMap.get(DcMotor.class, "transfer");
         intake = hardwareMap.get(DcMotor.class, "intake");
-        shooter = hardwareMap.get(DcMotorEx.class, "shooter");
+        shooter = ShooterMotor.get(hardwareMap);
         shooter.setDirection(SHOOTER_DIR);
         shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         shooter.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER,

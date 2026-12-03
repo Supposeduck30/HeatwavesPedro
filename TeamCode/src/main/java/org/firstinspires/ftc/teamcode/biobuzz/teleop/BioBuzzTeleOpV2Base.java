@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.TouchSensor;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
 /**
  * The main BioBuzz TeleOp ("BioBuzz TeleOp Blue" / "BioBuzz TeleOp Red"). Use {@link BioBuzzTeleOpV2Blue} or
@@ -116,7 +117,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         savedAutoTurretTicks = BioBuzzPose.getTurretTicks();
         useAutoPose = savedAutoPose != null;
 
-        shooter  = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter  = ShooterMotor.get(hardwareMap);
         intake   = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker  = hardwareMap.get(Servo.class, BLOCKER);

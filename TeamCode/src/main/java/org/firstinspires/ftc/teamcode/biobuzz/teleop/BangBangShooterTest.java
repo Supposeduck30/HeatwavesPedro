@@ -11,6 +11,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
 
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
+
 /**
  * Bang-bang shooter test: no PID, no hub velocity control. Every loop the flywheel gets either
  *   HIGH_POWER (default 1.0) when its speed is BELOW the target, or
@@ -32,15 +34,15 @@ import com.qualcomm.robotcore.util.Range;
  *   right trigger / right bumper = intake (INTAKE_WITH_TRANSFER) + transfer 1.0, left bumper = intake only
  *   triangle (Y)       = clear the shot stats
  *
- * Standalone on purpose (same robot config as ShooterGraphTest).
+ * Standalone except for ShooterMotor (same robot config as ShooterGraphTest).
  */
 @Configurable
 @TeleOp(name = "Bang Bang Shooter Test", group = "BioBuzz")
 public class BangBangShooterTest extends OpMode {
 
     // ================= COPY THESE FROM YOUR CONFIG =================
-    private static final String SHOOTER = "shooter", INTAKE = "intake", TRANSFER = "transfer", BLOCKER = "blocker";
-    private static final DcMotorSimple.Direction SHOOTER_DIR = DcMotorSimple.Direction.REVERSE;
+    private static final String INTAKE = "intake", TRANSFER = "transfer", BLOCKER = "blocker";
+    private static final DcMotorSimple.Direction SHOOTER_DIR = DcMotorSimple.Direction.FORWARD;
     private static final DcMotorSimple.Direction INTAKE_DIR = DcMotorSimple.Direction.FORWARD;
     private static final DcMotorSimple.Direction TRANSFER_DIR = DcMotorSimple.Direction.REVERSE;
     private static final double BLOCKER_BLOCK = 0.49, BLOCKER_OPEN = 0.68;
@@ -82,7 +84,7 @@ public class BangBangShooterTest extends OpMode {
 
     @Override
     public void init() {
-        shooter = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter = ShooterMotor.get(hardwareMap);
         intake = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker = hardwareMap.get(Servo.class, BLOCKER);

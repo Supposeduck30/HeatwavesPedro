@@ -10,6 +10,8 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
 
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
+
 /**
  * Set the shooter velocity by hand and shoot to see what works. No driving, no scoring: change the
  * velocity, shoot, look at where the ball goes, repeat. The shooter uses SHOOTER_P / I / D / F from
@@ -44,7 +46,7 @@ public class ShooterVelocityTuner extends OpMode {
 
     @Override
     public void init() {
-        shooter  = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter  = ShooterMotor.get(hardwareMap);
         intake   = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker  = hardwareMap.get(Servo.class, BLOCKER);

@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.teleop.BioBuzzTurret;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import java.util.Map;
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
 /**
  * 3 Tip auto (one HIVE TIP per volley: preload, path4, flowerToShootPosition). Drives the {@link ThreeTipPaths} route.
@@ -139,7 +140,7 @@ public abstract class BioBuzz3TipAutoBase extends OpMode {
         paths = new ThreeTipPaths(blue);
         follower.setPose(paths.start);
 
-        shooter  = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter  = ShooterMotor.get(hardwareMap);
         intake   = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker  = hardwareMap.get(Servo.class, BLOCKER);

@@ -25,6 +25,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
 /**
  * BioBuzz Solo 2, RED side. A state machine (no sleep): the follower updates every loop and each action starts at
@@ -118,7 +119,7 @@ public class BioBuzzAutoSolo2Red extends OpMode {
                 powerLimiter, new Foresight(Constants.foresightConfig));
         follower.setPose(new Pose(START_X, START_Y, Math.toRadians(START_HEADING_DEG)));
 
-        shooter  = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter  = ShooterMotor.get(hardwareMap);
         intake   = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker  = hardwareMap.get(Servo.class, BLOCKER);

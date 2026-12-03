@@ -18,7 +18,10 @@ public final class BioBuzzConfig {
     public static final String BLOCKER   = "blocker";
     public static final String TURRET    = "turret";
 
-    public static final DcMotorSimple.Direction SHOOTER_DIR   = DcMotorSimple.Direction.REVERSE; // scrimmage teleop ran it at setPower(-0.5), so + velocity needs REVERSE
+    public static final DcMotorSimple.Direction SHOOTER_DIR   = DcMotorSimple.Direction.FORWARD; // flipped from REVERSE 2026-12-02 (the old scrimmage teleop ran it at setPower(-0.5) = REVERSE)
+    /** The shooter encoder counts backwards relative to its power; ShooterMotor corrects it. Set to false if the motor
+     *  power leads are swapped. "Shooter Encoder Diagnostic" always shows the uncorrected sign. */
+    public static final boolean SHOOTER_ENCODER_REVERSED = true;
     public static final DcMotorSimple.Direction INTAKE_DIR    = DcMotorSimple.Direction.FORWARD; // TUNE
     public static final DcMotorSimple.Direction TRANSFER_DIR  = DcMotorSimple.Direction.REVERSE; // from the scrimmage teleop
     /** Rotate the turret by hand counter-clockwise (seen from above): the angle telemetry must INCREASE. If not, flip this. */
@@ -157,7 +160,7 @@ public final class BioBuzzConfig {
     // ================= PIDF =================
     // The hub's velocity PIDF holds the shooter at the target (PIDFShooter). F is used as-is, no voltage scaling.
     // Tune with "Shooter Graph Test".
-    public static final double SHOOTER_P = 400, SHOOTER_I = 0, SHOOTER_D = 0, SHOOTER_F = 13.85; // 2026-11-21 (P / F / target found on Shooter Graph Test)
+    public static final double SHOOTER_P = 400, SHOOTER_I = 0, SHOOTER_D = 0, SHOOTER_F = 12.511; // F from Shooter F Auto Tuner 2026-12-02; P = 400 is from 2026-11-21 and needs retuning
 
     /** Added to SHOOTER_FIXED_VELOCITY in every teleop / auto (0 = target stays SHOOTER_FIXED_VELOCITY). */
     public static final double PIDF_VELOCITY_OFFSET = 0;

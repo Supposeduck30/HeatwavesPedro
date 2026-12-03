@@ -17,6 +17,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
 /**
  * Shooter regression data collection (distance -> flywheel velocity, for a fit in Desmos).
@@ -79,7 +80,7 @@ public abstract class RegressionTestBase extends OpMode {
         follower = Constants.create(hardwareMap);
         follower.setPose(alliance.startPose); // always the teleop default start pose, never the auto's
 
-        shooter  = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter  = ShooterMotor.get(hardwareMap);
         intake   = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker  = hardwareMap.get(Servo.class, BLOCKER);

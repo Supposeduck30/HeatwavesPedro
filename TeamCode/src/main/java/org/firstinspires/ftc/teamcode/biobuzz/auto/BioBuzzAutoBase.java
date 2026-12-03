@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterControl;
 import org.firstinspires.ftc.teamcode.biobuzz.teleop.BioBuzzPose;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
 /**
  * BioBuzz route autonomous: start -> shoot the preload -> park (see {@link BioBuzzAutoRoute}).
@@ -100,7 +101,7 @@ public abstract class BioBuzzAutoBase extends OpMode {
     public void init() {
         follower = Constants.create(hardwareMap);
 
-        shooter  = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter  = ShooterMotor.get(hardwareMap);
         intake   = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
         blocker  = hardwareMap.get(Servo.class, BLOCKER);

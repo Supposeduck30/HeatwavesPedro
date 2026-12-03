@@ -9,6 +9,8 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 
+import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
+
 /**
  * Shooter power graph test: runs the shooter at a CONSTANT open-loop power (no PIDF) and plots its speed in
  * Panels, both in ticks/s and in RPM, so you can see what the motor really does at that power.
@@ -26,8 +28,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 @TeleOp(name = "Shooter Power Graph Test", group = "BioBuzz")
 public class ShooterPowerGraphTest extends OpMode {
 
-    private static final String SHOOTER = "shooter";
-    private static final DcMotorSimple.Direction SHOOTER_DIR = DcMotorSimple.Direction.REVERSE;
+    private static final DcMotorSimple.Direction SHOOTER_DIR = DcMotorSimple.Direction.FORWARD;
 
     /** Constant power the shooter runs at. */
     private static final double POWER = 0.5;
@@ -43,7 +44,7 @@ public class ShooterPowerGraphTest extends OpMode {
 
     @Override
     public void init() {
-        shooter = hardwareMap.get(DcMotorEx.class, SHOOTER);
+        shooter = ShooterMotor.get(hardwareMap);
         shooter.setDirection(SHOOTER_DIR);
         shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         // Plain power, no velocity PID. The encoder is still read for the graph.
