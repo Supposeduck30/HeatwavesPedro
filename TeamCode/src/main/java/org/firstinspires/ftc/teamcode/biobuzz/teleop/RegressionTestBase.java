@@ -129,7 +129,7 @@ public abstract class RegressionTestBase extends OpMode {
         if (gamepad2.dpad_left && !lLeft)   TARGET_VELOCITY -= SMALL_STEP;
         lUp = gamepad2.dpad_up; lDown = gamepad2.dpad_down;
         lRight = gamepad2.dpad_right; lLeft = gamepad2.dpad_left;
-        TARGET_VELOCITY = Math.max(0, Math.min(MAX_SHOOTER_VELOCITY, TARGET_VELOCITY));
+        TARGET_VELOCITY = Math.max(0, TARGET_VELOCITY); // no top cap
 
         /* ---------- TURRET: same goal choice as the teleop ---------- */
         if (!Double.isNaN(alliance.autoGoalSplitY)) {

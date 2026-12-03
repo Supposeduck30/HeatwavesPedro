@@ -8,7 +8,6 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
@@ -76,8 +75,8 @@ public class ShooterVelocityTuner extends OpMode {
 
         if (right && !lastRight) stepIndex = Math.min(stepIndex + 1, STEPS.length - 1);
         if (left && !lastLeft) stepIndex = Math.max(stepIndex - 1, 0);
-        if (up && !lastUp) target = Range.clip(target + STEPS[stepIndex], 0, MAX_SHOOTER_VELOCITY);
-        if (down && !lastDown) target = Range.clip(target - STEPS[stepIndex], 0, MAX_SHOOTER_VELOCITY);
+        if (up && !lastUp) target = Math.max(0, target + STEPS[stepIndex]);
+        if (down && !lastDown) target = Math.max(0, target - STEPS[stepIndex]);
         if (square && !lastSquare) spinning = !spinning;
 
         lastUp = up; lastDown = down; lastLeft = left; lastRight = right; lastSquare = square;

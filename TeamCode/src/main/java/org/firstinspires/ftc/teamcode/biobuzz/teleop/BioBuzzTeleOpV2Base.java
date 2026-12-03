@@ -42,7 +42,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
  * If the switch is missing from the robot config, circle does nothing.
  *
  * Shooter uses the hub velocity PIDF (SHOOTER_P / I / D / F). The target comes from the distance-to-goal regression
- * (velA / velB / velC in {@link BioBuzzAlliance}), capped at MAX_SHOOTER_VELOCITY. Tunables: {@link BioBuzzConfig}.
+ * (velA / velB / velC in {@link BioBuzzAlliance}), never below MIN_SHOOTER_VELOCITY (no top cap). Tunables: {@link BioBuzzConfig}.
  */
 public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
@@ -303,8 +303,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         // Shooter: the flywheel always runs at the PIDF target
         double velocity = shooter.getVelocity();
         double distance = turret.getDistanceToGoal(pose);
-        double shooterTarget = Math.max(MIN_SHOOTER_VELOCITY, Math.min(MAX_SHOOTER_VELOCITY,
-                alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET));
+        double shooterTarget = Math.max(MIN_SHOOTER_VELOCITY,
+                alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET); // floor only, no top cap
         shooter.setVelocity(shooterTarget);
 
         // Right trigger (hold) = shoot: open the blocker and feed at the shooter feed power (same as Shooter Graph Test)

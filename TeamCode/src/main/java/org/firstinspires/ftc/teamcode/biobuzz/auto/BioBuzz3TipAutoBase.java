@@ -195,8 +195,8 @@ public abstract class BioBuzz3TipAutoBase extends OpMode {
             turret.applyXZoneGoal(pose.x(), pose.y());
             turret.aimAtGoal(pose, 0, 0);
             distance = turret.getDistanceToGoal(pose);
-            target = Math.max(MIN_SHOOTER_VELOCITY, Math.min(MAX_SHOOTER_VELOCITY,
-                    alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET));
+            target = Math.max(MIN_SHOOTER_VELOCITY,
+                    alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET); // floor only, no top cap
             shooter.setVelocity(target);
             flywheelReady = Math.abs(target - velocity) <= SHOOTER_READY_TOLERANCE;
             aimed = Math.abs(wrap180(turret.getTargetAngle() - turret.getAngle())) <= AIM_TOLERANCE_DEG;

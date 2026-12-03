@@ -147,20 +147,18 @@ public final class BioBuzzConfig {
     public static final double SHOOTER_FIXED_VELOCITY = 1500;
     /** Multiplies the regression output. 1.0 = the regression as-is; 1.5 = 50% faster. TUNE */
     public static final double SHOOTER_VELOCITY_SCALE = 3.0;
-    /** Safety cap on the final target (ticks/s). Above the motor's real max it just means full power. */
-    public static final double MAX_SHOOTER_VELOCITY = 2300;
     /**
      * Floor on the regression target (ticks/s): close to the goal the regression drops toward its C term, so the
-     * flywheel never targets less than this and spin-up stays quick. Teleop + 3 Tip auto.
+     * flywheel never targets less than this. Teleop + 3 Tip auto.
      */
-    public static final double MIN_SHOOTER_VELOCITY = 1200;
+    public static final double MIN_SHOOTER_VELOCITY = 1800;
     /** Telemetry says READY when the flywheel is within this many ticks/s of the target. */
     public static final double SHOOTER_READY_TOLERANCE = 50;
 
     // ================= PIDF =================
     // The hub's velocity PIDF holds the shooter at the target (PIDFShooter). F is used as-is, no voltage scaling.
     // Tune with "Shooter Graph Test".
-    public static final double SHOOTER_P = 400, SHOOTER_I = 0, SHOOTER_D = 0, SHOOTER_F = 12.511; // F from Shooter F Auto Tuner 2026-12-02; P = 400 is from 2026-11-21 and needs retuning
+    public static final double SHOOTER_P = 220, SHOOTER_I = 0, SHOOTER_D = 0, SHOOTER_F = 13.7; // P and F from Shooter Graph Test 2026-12-02 (tuned at target 2150)
 
     /** Added to SHOOTER_FIXED_VELOCITY in every teleop / auto (0 = target stays SHOOTER_FIXED_VELOCITY). */
     public static final double PIDF_VELOCITY_OFFSET = 0;
