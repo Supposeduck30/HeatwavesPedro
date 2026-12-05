@@ -11,6 +11,7 @@ import com.pedropathing.paths.Path;
 import com.pedropathing.revhub.drivetrains.Mecanum;
 import com.pedropathing.revhub.localizers.PinpointLocalizer;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -45,6 +46,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
  * The paths come from {@link AutoPathsRed}. If it hasn't been filled in, this auto does nothing and says so.
  * Guards: a timeout per state, and a 30 s auto timer that stops everything shortly before the end.
  */
+@Disabled
 @Autonomous
 public class BioBuzzAutoSolo2Red extends OpMode {
 

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.biobuzz.teleop;
 import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -42,6 +43,14 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
  *   dpad up / down     = P + / - P_STEP (5)  (LIVE, so you can compare 120 vs 100 on the same graph)
  *   dpad right / left  = F + / - F_STEP (0.05) (LIVE)
  *
+ * gamepad2 (same shooting controls as the teleop; Logitech in brackets):
+ *   square (X)         = spin up / stop (the teleop flywheel is always on, so this is extra)
+ *   right trigger      = SHOOT: opens the blocker + intake / transfer (INTAKE_POWER / TRANSFER_POWER)
+ *   right bumper       = intake + transfer (blocker stays closed)
+ *   left bumper        = intake only
+ *   cross (A)          = reverse intake + transfer
+ *   triangle (Y, hold) = open the blocker
+ *
  * PANELS: the Configurables tab has "ShooterGraphTest" with TARGET, INTAKE_POWER, TRANSFER_POWER, P, F, P_STEP and F_STEP. Type a new value there
  * and it goes to the hub on the next loop, same as a dpad press.
  *   triangle (Y)       = clear the shot stats
@@ -61,6 +70,8 @@ public class ShooterGraphTest extends OpMode {
     private static final DcMotorSimple.Direction INTAKE_DIR = DcMotorSimple.Direction.FORWARD;
     private static final DcMotorSimple.Direction TRANSFER_DIR = DcMotorSimple.Direction.REVERSE;
     private static final double BLOCKER_BLOCK = 0.49, BLOCKER_OPEN = 0.68;
+    /** gamepad2 cross (reverse), same as the teleop's INTAKE_REVERSE_POWER / TRANSFER_REVERSE_POWER. */
+    private static final double INTAKE_REVERSE_POWER = -0.9, TRANSFER_REVERSE_POWER = -0.9;
 
     /** Within this many ticks/s of the target counts as "at speed". (The hub reads in steps of 20.) */
     private static final double TOL = 25;
@@ -76,8 +87,8 @@ public class ShooterGraphTest extends OpMode {
     public static double INTAKE_POWER = 1.0;
     /** Transfer power while feeding (right trigger and right bumper), -1 to 1. Editable live in Panels. */
     public static double TRANSFER_POWER = 1.0;
-    public static double P = 400;
-    public static double F = 12.511;
+    public static double P = BioBuzzConfig.SHOOTER_P; // same as the teleop (was 400)
+    public static double F = BioBuzzConfig.SHOOTER_F; // same as the teleop (was 12.511)
     /** How much one dpad up / down press changes P. */
     public static double P_STEP = 5;
     /** How much one dpad right / left press changes F. */
@@ -117,10 +128,15 @@ public class ShooterGraphTest extends OpMode {
     private double fTarget = Double.NaN, fChangedSec, fSum, fNeeded;
     private int fSamples;
 
-    private boolean lUp, lDown, lLeft, lRight, lCross, lTriangle;
+    private boolean lUp, lDown, lLeft, lRight, lCross, lTriangle, lSquare2;
 
     @Override
     public void init() {
+        // Set the caching mode ourselves: the hubs keep whatever the last OpMode used (MANUAL from the teleop would
+        // freeze every reading here, since this OpMode never clears the cache).
+        for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+        }
         shooter = ShooterMotor.get(hardwareMap);
         intake = hardwareMap.get(DcMotor.class, INTAKE);
         transfer = hardwareMap.get(DcMotor.class, TRANSFER);
@@ -153,8 +169,10 @@ public class ShooterGraphTest extends OpMode {
         boolean left = gamepad1.dpad_left, right = gamepad1.dpad_right;
         boolean cross = gamepad1.cross, triangle = gamepad1.triangle;
         boolean circle = gamepad1.circle;
+        boolean square2 = gamepad2.square;
 
-        if (cross && !lCross) spinning = !spinning;
+        if ((cross && !lCross) || (square2 && !lSquare2)) spinning = !spinning;
+        lSquare2 = square2;
         if (up && !lUp) P += P_STEP;
         if (down && !lDown) P -= P_STEP;
         if (right && !lRight) F += F_STEP;
@@ -180,11 +198,22 @@ public class ShooterGraphTest extends OpMode {
         double ffPower = spinning ? compensatedF() * TARGET / 32767.0 : 0;
 
         /* ---------- FEED ---------- */
-        blocker.setPosition(circle ? BLOCKER_OPEN : BLOCKER_BLOCK);
+        // gamepad2 = same as the teleop: right trigger shoots, triangle holds the blocker open, cross reverses.
+        boolean shooting = gamepad2.right_trigger > 0.1;
+        boolean blockerOpen = circle || shooting || gamepad2.triangle;
+        blocker.setPosition(blockerOpen ? BLOCKER_OPEN : BLOCKER_BLOCK);
         INTAKE_POWER = Range.clip(INTAKE_POWER, -1, 1);
         TRANSFER_POWER = Range.clip(TRANSFER_POWER, -1, 1);
         double intakePower = 0, transferPower = 0;
-        if (gamepad1.right_trigger > 0.5) {
+        if (gamepad2.cross) {
+            intakePower = INTAKE_REVERSE_POWER;
+            transferPower = TRANSFER_REVERSE_POWER;
+        } else if (shooting || gamepad2.right_bumper) {
+            intakePower = INTAKE_POWER;
+            transferPower = TRANSFER_POWER;
+        } else if (gamepad2.left_bumper) {
+            intakePower = INTAKE_POWER;
+        } else if (gamepad1.right_trigger > 0.5) {
             intakePower = INTAKE_POWER;
             transferPower = TRANSFER_POWER;
         } else if (gamepad1.left_bumper) {
@@ -196,8 +225,8 @@ public class ShooterGraphTest extends OpMode {
         intake.setPower(intakePower);
         transfer.setPower(transferPower);
 
-        trackBurst(t, circle, velocity);
-        updateFNeeded(t, velocity, circle || intakePower != 0 || transferPower != 0);
+        trackBurst(t, blockerOpen, velocity);
+        updateFNeeded(t, velocity, blockerOpen || intakePower != 0 || transferPower != 0);
 
         /* ---------- GRAPH (every number key is plottable in Panels) ---------- */
         panels.addData("Target", command);
@@ -208,7 +237,7 @@ public class ShooterGraphTest extends OpMode {
         panels.addData("F (now)", F);
         panels.addData("F (needed)", fNeeded);
         // A step that sits 300 below the target and goes up 40 while shooting, so shots line up with the dips.
-        panels.addData("Shot gate", TARGET - 300 + (circle ? 40 : 0));
+        panels.addData("Shot gate", TARGET - 300 + (blockerOpen ? 40 : 0));
 
         // TEMPORARY: raw shooter readings (Driver Station + Panels). Delete once the encoder reading is fixed.
         panels.addData("RAW_position", shooter.getCurrentPosition());

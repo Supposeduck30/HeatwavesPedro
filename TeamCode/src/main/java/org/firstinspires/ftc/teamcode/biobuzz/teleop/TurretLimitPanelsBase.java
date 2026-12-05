@@ -59,7 +59,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *           then back to TRACK), circle = stop + MANUAL, triangle = declare the turret's position straight forward,
  *           dpad left / right = aim trim, options = clear the edge averages
  */
-@Configurable
+//@Configurable // off 2026-12-04 (OpMode disabled; use TurretGainTunerBase in Panels)
 public abstract class TurretLimitPanelsBase extends OpMode {
 
     // ================= MAGNET / RE-HOME (editable in Panels) =================

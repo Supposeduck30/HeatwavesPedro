@@ -8,6 +8,7 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -28,6 +29,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
  * BLOCKER_OPEN_SEC / FEED_SECONDS). The flywheel starts spinning
  * SPIN_UP_LEAD_SEC before the wait ends so it is already at speed when the wait is over.
  */
+@Disabled
 @Autonomous(name = "Wait 15 + Shoot + Park (curve)", group = "BioBuzz Auto")
 public class BioBuzzWaitShootParkAuto extends OpMode {
 

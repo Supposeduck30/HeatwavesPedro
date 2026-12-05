@@ -13,35 +13,51 @@ import com.pedropathing.math.Pose;
  */
 public enum BioBuzzAlliance {
 
-    // GOALS (primary, secondary): the y split is 70, and the teleop switches
-    // between them by the robot's y (autoGoalSplitY = 70). The field is rotated 180 deg, not mirrored, so the rule differs:
-    //   RED : y > 70 -> secondary (59.47, 79.7),  y <= 70 -> primary (59.47, 65.3)
-    //   BLUE: y <= 70 -> secondary (83.78, 62.506), y > 70  -> primary (83.78, 77.494)   (see useSecondaryGoalAt)
-    //   RED secondary goals (main + x zones) = the primary ones reflected across y = 70 (same x, y -> 140 - y),
-    //   then all moved up 5 in y (2026-11-30).
-    //   BLUE: the y > 70 goals are the tuned ones; the y <= 70 goals are them reflected down across y = 70 (same rule).
+    // GOALS 2026-12-04: one goal point per side of the y = 70 split, switched by the robot's y (autoGoalSplitY = 70),
+    // PLUS x zones (re-added later 2026-12-04, see the last lines of each alliance): far left / far right of the field use
+    // their own goal points. These apply to everything that aims through ShotSolver (teleop, regression). The field is rotated 180 deg, not mirrored:
+    //   RED primary   (y <= 70) = (57.7, 51.9)                      <- measured, the one tuned point
+    //   RED secondary (y >  70) = (57.73, 94.3)                     <- measured (was the primary reflected: 57.7, 88.1)
+    //   BLUE primary  (y >  70) = RED primary rotated 180 deg (x -> 144 - x, y -> 144 - y)   = (86.3, 92.1)
+    //   BLUE secondary(y <= 70) = RED secondary rotated 180 deg                               = (86.27, 49.7)
+    // Old (before 2026-12-04): RED 59.47, 65.3 / 59.47, 79.7, BLUE 83.78, 77.494 / 83.78, 62.506, plus x-zone goals:
+    //   BLUE x < 54: 93.83, 53.7 / 93.83, 86.3; x > 110: 76.88, 53.7 / 76.88, 86.3
+    //   RED  x < 34: 67.12, 57.7 / 67.12, 87.3; x > 90: 50.17, 57.7 / 50.17, 87.3
     //          primary goal    secondary goal   start pose (x, y, heading deg)   park pose (x, y, heading deg)   vel regression A, B, C         start trim   reset pose (gamepad1 triangle)   relocalize pose (gamepad1 dpad up)   shoot far pose (left bumper)   shoot close pose (right bumper)
-    // vel regression C: 177.5342, lowered to 147.5342 on 2026-11-25, raised back by 30 on 2026-11-29.
+    // vel regression 2026-12-04 (RegressionTest, x-zone goals): 0.0679384 d^2 + 0.533787 d + 1984.46931,
+    //   distance clamped below at MIN_REGRESSION_DISTANCE (BioBuzzConfig).
+    //   Old: 2026-12-02 0.367879, -30.09651, 2679.07159; before that -0.251195, 36.6639, 177.5342.
     // Start pose = the Solo2 auto start SPOT (BioBuzzAutoSolo2Blue/Red START_X/Y), used by teleop when no auto ran first.
     // Heading = the robot facing UP the field toward its goal (Red 90, Blue 270), NOT the auto's 180 / 0 (that is the
     // robot placed sideways). The heading must match how the robot is set down, or the turret aims off by the difference.
     // (x/y were swapped before 2026-11-24: Red teleop thought it was at the blue start spot.)
-    BLUE(  83.78, 77.494,    83.78, 62.506,    86.7161, 133.9505, 270,     38.8, 31.5, 0,     -0.251195, 36.6639, 177.5342,   0.0,
+    // 2026-12-04 (later): RED's y > 70 points MEASURED separately (no longer reflections of the y <= 70 ones):
+    //   middle secondary (57.73, 94.3), x > 83.3 -> (51.93, 93.14), x < 34.3 -> (63.34, 93.34).
+    //   BLUE's y <= 70 points = those rotated 180 deg (x -> 144 - x, y -> 144 - y); Red x > 83.3 -> Blue x < 60.7,
+    //   Red x < 34.3 -> Blue x > 109.7. BLUE's y > 70 points are unchanged (= RED's y <= 70 points rotated).
+    //   Before: every y > 70 / BLUE y <= 70 point was its partner reflected across y = 70 (y -> 140 - y).
+    BLUE(  144 - 57.7, 144 - 51.9,    144 - 57.73, 144 - 94.3,    86.7161, 133.9505, 270,     38.8, 31.5, 0,     0.0679384, 0.533787, 1984.46931,   0.0,
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(60.35, 7, Math.toRadians(90)),  new Pose(60.35, 137, Math.toRadians(270)),
             70.0, false,
-            //  x limit, goal at y <= 70, goal at y > 70      (RED's x zones rotated 180 deg)
-            // y <= 70 zone goals = the y > 70 ones reflected across y = 70 (same x, y -> 140 - y), 2026-11-30
-            54.0,  93.83, 53.7,  93.83, 86.3,     110.0, 76.88, 53.7,   76.88, 86.3),
-    RED( 59.47, 65.3,   59.47, 79.7,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   -0.251195, 36.6639, 177.5342,   0.0,
+            // x zones: each BLUE point = the RED point of the rotated zone rotated 180 deg (x -> 144 - x, y -> 144 - y).
+            // Below y = 70 comes from RED's above-70 point, above y = 70 from RED's below-70 point.
+            // Red x > 83.3 -> Blue x < 60.7, Red x < 34.3 -> Blue x > 109.7.
+            //    limit        below y=70 goal (x, y)        above y=70 goal (x, y)
+            144 - 83.3,   144 - 51.93, 144 - 93.14,   144 - 56.47, 144 - 52.15,
+            144 - 34.3,   144 - 63.34, 144 - 93.34,   144 - 59.5,  144 - 51.5),
+    RED( 57.7, 51.9,   57.73, 94.3,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   0.0679384, 0.533787, 1984.46931,   0.0,
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(144 - 60.35, 144 - 7, Math.toRadians(270)),  new Pose(144 - 60.35, 144 - 137, Math.toRadians(90)),
             70.0, true,   // same x, each 7 in from its wall (was 59.09, 7 and 61.60, 119.46)
-            //  x limit, goal at y <= 70, goal at y > 70      (first set: x < 34, second: x > 90)
-            // y > 70 zone goals = the y <= 70 ones reflected across y = 70 (same x, y -> 140 - y), then +5 y, 2026-11-30
-            34.0,  67.12, 57.7,  67.12, 87.3,      90.0,  50.17, 57.7,  50.17, 87.3);
+            // x zones 2026-12-04 (measured on RED, below y = 70): x < 34.3 -> (59.5, 51.5), x > 83.3 -> (56.47, 52.15).
+            // (measured 62.5 / 53.47, then 62.5 - 3 and 53.47 + 3, 2026-12-04)
+            // Above y = 70: MEASURED 2026-12-04 (later): x < 34.3 -> (63.34, 93.34), x > 83.3 -> (51.93, 93.14).
+            //    limit   below y=70 goal (x, y)   above y=70 goal (x, y)
+            34.3,         59.5,  51.5,             63.34, 93.34,
+            83.3,         56.47, 52.15,            51.93, 93.14);
     public final double primaryGoalX, primaryGoalY;
     public final double secondaryGoalX, secondaryGoalY;
     public final Pose startPose;
@@ -119,6 +135,7 @@ public enum BioBuzzAlliance {
     }
 
     public double shooterVelocity(double distanceInches) {
-        return velA * distanceInches * distanceInches + velB * distanceInches + velC;
+        double d = Math.max(BioBuzzConfig.MIN_REGRESSION_DISTANCE, distanceInches); // min clamp only, no max
+        return velA * d * d + velB * d + velC;
     }
 }

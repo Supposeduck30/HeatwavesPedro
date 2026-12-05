@@ -7,6 +7,8 @@ import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -28,6 +30,8 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
  *
  * The turret auto-aims at the same goal point the teleop uses (picked by the robot's y, split at 70), and the
  * distance shown is from the turret to that goal point, the same number the teleop will feed the regression.
+ * TURRET = the teleop's exactly: the same ShotSolver (smoothed velocity, goal choice) and the same loop speed (MANUAL
+ * bulk reads + only-send-when-changed writes). Without those this loop ran much slower and the turret oscillated.
  *
  * HOW TO COLLECT: drive to a spot, adjust the velocity until shots go in, press gamepad2 square to save
  * (distance, velocity). Repeat at different distances. The "DESMOS" lines at the bottom are ready to type in:
@@ -55,6 +59,8 @@ public abstract class RegressionTestBase extends OpMode {
     // ======================================================
 
     private static final int MAX_SAMPLES = 20;
+    /** Same as the teleop: flywheel target changes smaller than this (ticks/s) are not re-sent. */
+    private static final double SHOOTER_WRITE_TOLERANCE = 2.0;
 
     private final BioBuzzAlliance alliance;
 
@@ -63,7 +69,14 @@ public abstract class RegressionTestBase extends OpMode {
     private DcMotor intake, transfer;
     private Servo blocker, flower;
     private BioBuzzTurret turret;
+    private ShotSolver solver;
     private TelemetryManager panels;
+
+    // Loop time, same as the teleop: one bulk read per hub per loop, and only send writes that changed.
+    private List<LynxModule> hubs;
+    private final WriteCache shooterCache = new WriteCache(SHOOTER_WRITE_TOLERANCE);
+    private final WriteCache intakeCache = new WriteCache(0), transferCache = new WriteCache(0);
+    private final WriteCache blockerCache = new WriteCache(0), flowerCache = new WriteCache(0);
 
     private boolean flowerActive = false;
     private boolean lastG1Cross, lUp, lDown, lLeft, lRight, lSquare, lShare;
@@ -77,6 +90,12 @@ public abstract class RegressionTestBase extends OpMode {
 
     @Override
     public void init() {
+        hubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+        }
+        clearBulkCache();
+
         follower = Constants.create(hardwareMap);
         follower.setPose(alliance.startPose); // always the teleop default start pose, never the auto's
 
@@ -98,8 +117,11 @@ public abstract class RegressionTestBase extends OpMode {
 
         blocker.setPosition(BLOCKER_BLOCK);
         flower.setPosition(FLOWER_REST);
+        blockerCache.changed(BLOCKER_BLOCK);
+        flowerCache.changed(FLOWER_REST);
 
         turret = new BioBuzzTurret(hardwareMap, alliance); // encoder reset here = straight forward
+        solver = new ShotSolver(alliance);
 
         panels = PanelsTelemetry.INSTANCE.getTelemetry();
         telemetry.addData("Status", "Initialized (" + alliance + " regression)");
@@ -110,6 +132,7 @@ public abstract class RegressionTestBase extends OpMode {
 
     @Override
     public void loop() {
+        clearBulkCache(); // FIRST: fresh hub readings for this loop
         follower.update();
         if (firstLoop) { // let the localizer settle
             firstLoop = false;
@@ -121,6 +144,7 @@ public abstract class RegressionTestBase extends OpMode {
         }
         follower.manual(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x);
         Pose pose = follower.pose();
+        Velocity vel = follower.velocity();
 
         /* ---------- TARGET VELOCITY: dpad up/down = big step, right/left = small step ---------- */
         if (gamepad2.dpad_up && !lUp)       TARGET_VELOCITY += BIG_STEP;
@@ -131,27 +155,26 @@ public abstract class RegressionTestBase extends OpMode {
         lRight = gamepad2.dpad_right; lLeft = gamepad2.dpad_left;
         TARGET_VELOCITY = Math.max(0, TARGET_VELOCITY); // no top cap
 
-        /* ---------- TURRET: same goal choice as the teleop ---------- */
-        if (!Double.isNaN(alliance.autoGoalSplitY)) {
-            turret.setSecondaryGoal(alliance.useSecondaryGoalAt(pose.y()));
-        }
-        turret.applyXZoneGoal(pose.x(), pose.y());
+        /* ---------- TURRET: exactly the teleop's (same ShotSolver, same aimAtAngle call) ---------- */
+        boolean shooting = gamepad2.right_trigger > 0.1;
         if (gamepad2.options) {
             turret.resetEncoder();
         }
-        turret.aimAtGoal(pose, 0, 0); // no shot leading (same as teleop)
-        double distance = turret.getDistanceToGoal(pose);
+        solver.update(pose, vel.vx, vel.vy, vel.omega, shooting);
+        turret.aimAtAngle(solver.getTurretAngleDeg(), solver.getTurretRateDegPerSec());
+        double distance = solver.getDistance();
 
         /* ---------- SHOOTER (always running) + SHOOT ---------- */
         double velocity = shooter.getVelocity();
-        shooter.setVelocity(TARGET_VELOCITY);
+        if (shooterCache.changed(TARGET_VELOCITY)) shooter.setVelocity(TARGET_VELOCITY);
 
-        boolean shooting = gamepad2.right_trigger > 0.1;
-        blocker.setPosition(shooting || gamepad2.triangle ? BLOCKER_OPEN : BLOCKER_BLOCK);
+        double blockerPos = shooting || gamepad2.triangle ? BLOCKER_OPEN : BLOCKER_BLOCK;
+        if (blockerCache.changed(blockerPos)) blocker.setPosition(blockerPos);
 
         if (gamepad1.cross && !lastG1Cross) flowerActive = !flowerActive;
         lastG1Cross = gamepad1.cross;
-        flower.setPosition(flowerActive ? FLOWER_ACTIVE : FLOWER_REST);
+        double flowerPos = flowerActive ? FLOWER_ACTIVE : FLOWER_REST;
+        if (flowerCache.changed(flowerPos)) flower.setPosition(flowerPos);
 
         double intakePower = 0, transferPower = 0;
         if (gamepad2.cross) {
@@ -166,8 +189,8 @@ public abstract class RegressionTestBase extends OpMode {
             intakePower = INTAKE_IN_POWER;
             transferPower = TRANSFER_IN_POWER;
         }
-        intake.setPower(intakePower);
-        transfer.setPower(transferPower);
+        if (intakeCache.changed(intakePower)) intake.setPower(intakePower);
+        if (transferCache.changed(transferPower)) transfer.setPower(transferPower);
 
         /* ---------- SAMPLES ---------- */
         if (gamepad2.square && !lSquare) {
@@ -184,9 +207,10 @@ public abstract class RegressionTestBase extends OpMode {
         telemetry.addData("VELOCITY target / actual", "%.0f / %.0f  %s", TARGET_VELOCITY, velocity,
                 ready ? "READY" : "recovering");
         telemetry.addData("Steps", "dpad up/down +-%.0f, right/left +-%.0f", BIG_STEP, SMALL_STEP);
-        telemetry.addData("Goal", "%.2f, %.2f", turret.getGoalX(), turret.getGoalY());
+        telemetry.addData("Goal", "%s (%.2f, %.2f)", solver.zoneName(), solver.getGoalX(), solver.getGoalY());
         telemetry.addData("X / Y / heading", "%.1f / %.1f / %.1f deg", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Turret angle / target", "%.1f / %.1f", turret.getAngle(), turret.getTargetAngle());
+        telemetry.addData("Turret error (deg)", "%.1f", turret.getError());
         telemetry.addData("Samples (square = save, share = clear)", samples.size());
         for (int i = 0; i < samples.size(); i++) {
             telemetry.addData("  " + (i + 1), "%.1f in -> %.0f", samples.get(i)[0], samples.get(i)[1]);
@@ -214,6 +238,11 @@ public abstract class RegressionTestBase extends OpMode {
         return sb.append("]").toString();
     }
 
+    /** MANUAL bulk caching: throw away last loop's readings so the next read gets one fresh bulk read per hub. */
+    private void clearBulkCache() {
+        for (LynxModule hub : hubs) hub.clearBulkCache();
+    }
+
     @Override
     public void stop() {
         turret.stop();
@@ -221,5 +250,7 @@ public abstract class RegressionTestBase extends OpMode {
         shooter.setPower(0);
         intake.setPower(0);
         transfer.setPower(0);
+        // The hubs keep their caching mode into the NEXT OpMode: put them back to AUTO like the teleop does.
+        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
     }
 }

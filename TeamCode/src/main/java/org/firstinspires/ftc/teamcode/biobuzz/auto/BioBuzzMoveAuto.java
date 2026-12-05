@@ -5,6 +5,7 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.biobuzz.teleop.BioBuzzPose;
@@ -14,6 +15,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * Move-only auto: follows one curve from the start pose to the end pose and holds there. No shooting.
  * Poses are in Pedro field inches, headings in degrees (from the Pedro Visualizer).
  */
+@Disabled
 @Autonomous(name = "Move Only (curve)", group = "BioBuzz Auto", preselectTeleOp = "BioBuzz TeleOp Blue")
 public class BioBuzzMoveAuto extends OpMode {
 

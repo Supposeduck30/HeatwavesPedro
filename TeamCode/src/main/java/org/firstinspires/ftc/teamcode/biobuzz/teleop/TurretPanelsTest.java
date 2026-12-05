@@ -6,6 +6,7 @@ import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -37,7 +38,8 @@ import com.qualcomm.robotcore.util.Range;
  *   triangle (Y)       = declare the turret's current position to be 90 deg (zero the encoder)
  *   circle (B)         = stop the motor and switch to MANUAL
  */
-@Configurable
+//@Configurable // off 2026-12-04 (OpMode disabled; use TurretGainTunerBase in Panels)
+@Disabled // 2026-12-04: replaced by "Turret Gain Tuner Red / Blue" (TurretGainTunerBase)
 @TeleOp(name = "Turret Panels Test", group = "BioBuzz")
 public class TurretPanelsTest extends OpMode {
 

@@ -25,8 +25,45 @@ import com.qualcomm.robotcore.util.Range;
  * (counter-clockwise entries are ignored). startHoming() makes it go find the magnet, always finishing clockwise.
  *
  * LIMIT SWITCH DISABLED (commented out): the angle comes from the encoder only, no re-homing.
+ *
+ * AIMING CONTROL (2026-12-04): feedforward + feedback, with a deadband.
+ *   targetRate = how fast the target angle moves (deg/s, from ShotSolver: robot turning / driving past the goal)
+ *   power = KS x direction            (friction: along the target's motion, plus toward the target outside the deadband
+ *                                      while the turret is NOT already closing in faster than KS_CUTOFF_SPEED)
+ *         + KV x targetRate           (feedforward: turns with the target instead of waiting for an error)
+ *         + KP x error                (only OUTSIDE the deadband)
+ *         + KD x (targetRate - speed) (damping: only brakes the DIFFERENCE, so it doesn't fight tracking a moving goal)
+ *   Inside DEADBAND_DEG only the feedforward and KD stay, so it doesn't hunt between encoder ticks (~0.64 deg each).
+ * The gains below start at BioBuzzConfig. "Turret Gain Tuner Red / Blue" sets them live from Panels (Configurables ->
+ * "TurretGainTunerBase"); they keep the tuned values in later OpModes until the robot restarts. Copy the values you like
+ * into BioBuzzConfig (TURRET_KS / KV / KP / KD / DEADBAND_AIM_DEG / KS_RAMP_DEG) to keep them.
  */
 public class BioBuzzTurret {
+
+    // ================= AIMING GAINS (set live by Turret Tuner) =================
+    /** Push per degree of error. */
+    public static double KP = TURRET_KP;
+    /** Damping: power per deg/s of (target speed - turret speed). */
+    public static double KD = TURRET_KD;
+    /** Friction: power that keeps the turret turning. */
+    public static double KS = TURRET_KS;
+    /** Friction while already spinning: KS along the target's motion (robot turning) uses this instead of KS. */
+    public static double KS_TRACK = TURRET_KS_TRACK;
+    /** Feedforward: power per deg/s the target angle is moving. */
+    public static double KV = TURRET_KV;
+    /** Within this many degrees of the target: no KP and no KS toward the target (stops the hunting). */
+    public static double DEADBAND_DEG = TURRET_DEADBAND_AIM_DEG;
+    /** KS toward the target fades in over this many degrees outside the deadband (0 = full KS right at the edge). */
+    public static double KS_RAMP_DEG = TURRET_KS_RAMP_DEG;
+    /** KS toward the target fades out once the turret moves toward the target this fast (deg/s): no push past it. */
+    public static double KS_CUTOFF_SPEED = TURRET_KS_CUTOFF_SPEED_DEG_PER_SEC;
+    // ======================================================
+
+    private double lastPower = 0;
+    private double lastVelocity = 0;
+    /** Loop time: only send the turret power when it changed by at least this much. */
+    private static final double POWER_WRITE_TOLERANCE = 0.005;
+    private final WriteCache powerCache = new WriteCache(POWER_WRITE_TOLERANCE);
 
     private final DcMotorEx motor;
     private final BioBuzzAlliance alliance;
@@ -34,6 +71,8 @@ public class BioBuzzTurret {
     private int encoderOffsetTicks = 0;
     private double trimDeg;
     private double targetAngleDeg = TURRET_START_ANGLE_DEG;
+    /** How fast the target angle is moving (deg/s, + = CCW). 0 unless the caller passes one (aimAtAngle with a rate). */
+    private double targetRateDegPerSec = 0;
 
     private double goalX, goalY;
     private boolean targetingSecondaryGoal = false;
@@ -156,7 +195,21 @@ public class BioBuzzTurret {
         encoderOffsetTicks = -motor.getCurrentPosition();
         targetAngleDeg = TURRET_START_ANGLE_DEG;
         previousAngleDeg = getAngle();
-        motor.setPower(0);
+        writePower(0);
+    }
+
+    /** Sends the power (angle frame, before TURRET_POWER_SIGN) only if it changed. */
+    private void writePower(double power) {
+        double motorPower = TURRET_POWER_SIGN * power;
+        if (powerCache.changed(motorPower)) motor.setPower(motorPower);
+    }
+
+    /**
+     * Call after something else set this motor's power directly (e.g. the teleop's homing), so the next turret power
+     * is sent for sure instead of being skipped as "unchanged".
+     */
+    public void forgetLastPower() {
+        powerCache.reset();
     }
 
 //    // ================= LIMIT SWITCH / HOMING =================
@@ -397,31 +450,108 @@ public class BioBuzzTurret {
         // Unwrap the desired angle to the nearest equivalent of where the turret already is.
         // This is the whole "infinite turret" trick: never take the long way around.
         targetAngleDeg = current + normalize180(desired - current);
+        targetRateDegPerSec = 0;
         update();
     }
 
-    /** PD loop toward {@code targetAngleDeg}. */
+    /** Aim at this turret angle (deg, 90 = front, trim is added here), the shortest way. No feedforward. */
+    public void aimAtAngle(double desiredDeg) {
+        aimAtAngle(desiredDeg, 0);
+    }
+
+    /**
+     * Teleop (ShotSolver): aim at this turret angle (deg, 90 = front, trim is added here), the shortest way, with the
+     * target's speed (deg/s, + = CCW, ShotSolver.getTurretRateDegPerSec()) for the KV feedforward / KD.
+     */
+    public void aimAtAngle(double desiredDeg, double targetRateDegPerSec) {
+        double desired = desiredDeg + trimDeg;
+        double current = getAngle();
+        targetAngleDeg = current + normalize180(desired - current); // shortest way (infinite turret)
+        this.targetRateDegPerSec = targetRateDegPerSec;
+        update();
+    }
+
+    /** Target minus actual angle (deg). */
+    public double getError() {
+        return targetAngleDeg - getAngle();
+    }
+
+    /** KS + KV + KP + KD loop toward {@code targetAngleDeg} (see the class comment). */
     private void update() {
         double current = getAngle();
         double error = targetAngleDeg - current;
+        double rate = targetRateDegPerSec;
+        lastNanos = System.nanoTime();
 
-        long now = System.nanoTime();
-        double dt = Math.max((now - lastNanos) / 1e9, 0.001);
-        lastNanos = now;
+        // Hub-measured velocity (deg/s, + = CCW, same sign as the angle). Much smoother than the angle change per loop.
+        double velocity = motor.getVelocity() / TURRET_TICKS_PER_DEGREE;
+        double absError = Math.abs(error);
+        boolean outside = absError > DEADBAND_DEG;
 
-        double velocity = (current - previousAngleDeg) / dt;
-        // Static-friction feedforward (KS) is always added outside the deadband, so the last few degrees get a real
-        // push instead of the P term fading to nothing and the turret creeping in on TURRET_MIN_POWER.
-        double power = Math.signum(error) * TURRET_KS + TURRET_KP * error - TURRET_KD * velocity;
-
-        if (Math.abs(error) <= TURRET_DEADBAND_DEG) {
-            power = 0;
-        } else if (Math.abs(velocity) < TURRET_STALL_SPEED_DEG_PER_SEC && Math.abs(power) < TURRET_MIN_POWER) {
-            power = Math.signum(error) * TURRET_MIN_POWER;
+        // KS direction: along the target's motion (fading in with the target speed), plus toward the target outside the
+        // deadband. The toward-target part fades in over KS_RAMP_DEG past the deadband edge, and fades OUT while the
+        // turret is already heading in faster than KS_CUTOFF_SPEED, so friction brakes it instead of KS pushing it past
+        // the target (that was the oscillate-then-lock).
+        double ksTrack = Math.signum(rate) * Range.clip((Math.abs(rate) - TURRET_KS_TRACK_MIN_DEG_PER_SEC)
+                / (TURRET_KS_TRACK_FULL_DEG_PER_SEC - TURRET_KS_TRACK_MIN_DEG_PER_SEC), 0.0, 1.0);
+        double ksToward = 0.0;
+        if (outside) {
+            double fade = KS_RAMP_DEG > 0 ? Range.clip((absError - DEADBAND_DEG) / KS_RAMP_DEG, 0.0, 1.0) : 1.0;
+            double speedIn = (velocity - rate) * Math.signum(error); // + = closing in on the target
+            double cutoff = KS_CUTOFF_SPEED > 0 ? Range.clip(1.0 - speedIn / KS_CUTOFF_SPEED, 0.0, 1.0) : 1.0;
+            ksToward = Math.signum(error) * fade * cutoff;
         }
+        // 2026-12-04: while the target is moving (robot turning), KS stays ALONG the motion and the toward-target part only
+        // fills what's left (1 - |ksTrack|). Before, a turret 1-2 deg AHEAD of a moving target got ksTrack + ksToward = 0:
+        // KS (0.34!) switched off, friction braked it, it fell behind, KS came back = a relay oscillation while rotating.
+        // Now KP / KD correct the small lead/lag while tracking. Target still: ksTrack = 0, so the same as before.
+        // 2026-12-04: the along-the-motion part uses KS_TRACK (measured friction while spinning, 0.162), the toward-target
+        // part keeps KS (0.34, breaking it loose). Same split as before, just the right size for each.
+        double power = KS_TRACK * ksTrack + KS * (1.0 - Math.abs(ksTrack)) * ksToward
+                + KV * rate                                 // feedforward: move with the target
+                + (outside ? KP * error : 0.0)              // feedback: close the error (not inside the deadband)
+                + KD * (rate - velocity);                   // damping: only the speed DIFFERENCE
 
-        motor.setPower(TURRET_POWER_SIGN * Range.clip(power, -TURRET_MAX_POWER, TURRET_MAX_POWER));
+        power = Range.clip(power, -TURRET_MAX_POWER, TURRET_MAX_POWER);
+        writePower(power);
+        lastPower = power;
+        lastVelocity = velocity;
         previousAngleDeg = current;
+    }
+
+    /**
+     * Turret Gain Tuner only (KS / KV modes): this power straight to the motor (angle frame: + = counter-clockwise). The
+     * target follows the turret, so the error reads 0 and switching back to aiming doesn't jump.
+     */
+    public void setRawPower(double power) {
+        power = Range.clip(power, -1.0, 1.0);
+        writePower(power);
+        lastPower = power;
+        lastVelocity = motor.getVelocity() / TURRET_TICKS_PER_DEGREE;
+        targetAngleDeg = getAngle();
+        targetRateDegPerSec = 0;
+        previousAngleDeg = targetAngleDeg;
+        lastNanos = System.nanoTime();
+    }
+
+    /**
+     * Tuning: drive to this exact turret angle (deg, 90 = front, NO trim), the nearest equivalent of it (shortest way).
+     */
+    public void aimAtTurretAngle(double angleDeg) {
+        double current = getAngle();
+        targetAngleDeg = current + normalize180(angleDeg - current);
+        targetRateDegPerSec = 0;
+        update();
+    }
+
+    /** Last power sent (angle frame: + = counter-clockwise), before the motor sign. */
+    public double getLastPower() {
+        return lastPower;
+    }
+
+    /** Turret speed from the last update (deg/s, + = counter-clockwise). */
+    public double getVelocity() {
+        return lastVelocity;
     }
 
     // ================= LOCK (manual fallback) =================
@@ -429,6 +559,7 @@ public class BioBuzzTurret {
     public void lockHere() {
 //        cancelHoming();
         targetAngleDeg = getAngle();
+        targetRateDegPerSec = 0;
         previousAngleDeg = targetAngleDeg;
         lastNanos = System.nanoTime();
     }
@@ -436,6 +567,7 @@ public class BioBuzzTurret {
     /** Hold the angle saved by {@link #lockHere()} (stops aiming at the goal). Call every loop while locked. */
     public void hold() {
 //        senseLimit(); // keep the edge detection's state current so re-homing still works after unlocking
+        targetRateDegPerSec = 0;
         update();
     }
 
@@ -443,9 +575,15 @@ public class BioBuzzTurret {
         return targetAngleDeg;
     }
 
+    /** Target speed used by the last update (deg/s, + = CCW). */
+    public double getTargetRate() {
+        return targetRateDegPerSec;
+    }
+
     public void stop() {
 //        cancelHoming();
-        motor.setPower(0);
+        motor.setPower(0); // always sent
+        powerCache.reset();
     }
 
     private static double normalize180(double deg) {
