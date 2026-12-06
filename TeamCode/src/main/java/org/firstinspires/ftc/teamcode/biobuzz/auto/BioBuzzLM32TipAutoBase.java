@@ -36,14 +36,16 @@ import java.util.Map;
  *   PRELOAD : stand still, spin the flywheel up (at least PRELOAD_MIN_SPINUP_SEC, then READY for
  *             PIDF_AUTO_READY_HOLD_SEC, or PIDF_AUTO_SPIN_UP_TIMEOUT_SEC max) and dump the preload.
  *   1 intakepreset          : intake on, flower up, slow (0.25) into the side balls, 0.3 s dwell
- *   2 movetoflower1         : intake on, flower DOWN (on the way to flower 1)
- *   3 shootpreset           : intake on, flower DOWN (still on the way to flower 1), stop -> SHOOT (the side balls)
+ *   2 movetoflower1         : intake OFF, flower DOWN (on the way to flower 1)
+ *   3 shootpreset           : intake OFF while driving, flower DOWN (still on the way to flower 1), stop -> SHOOT
+ *                             (the side balls; the volley runs the intake)
  *   4 intakeandshootflower1 : flower DOWN, intake on, creep into the top-wall flower, 0.5 s dwell, then SHOOT while
  *                             still intaking (flower stays down, standing still) for FLOWER1_SHOOT_SEC
- *   5 movetoflower2         : flower DOWN (back down right away, on the way to flower 2), intake on
- *   6 intakeflower2         : flower DOWN, intake on, 1 s dwell (left-wall flower)
- *   7 shootflower2          : flower UP 3 s after it starts (FLOWER_UP_DELAY_SEC, so it clears flower 2), intake on,
- *                             stop -> SHOOT
+ *   5 movetoflower2         : flower UP the whole drive to flower 2, intake OFF; at the end point: stop, flower DOWN,
+ *                             wait 0.5 s (so it's all the way down), then go in
+ *   6 intakeflower2         : flower DOWN (put down before it moves), intake on, 1 s dwell (left-wall flower)
+ *   7 shootflower2          : flower UP 1 s after it starts (FLOWER_UP_DELAY_SEC, so it clears flower 2), intake OFF
+ *                             while driving, stop -> SHOOT (the volley runs the intake)
  *   8 park                  : flower up, intake off
  *
  * Shooting: the robot holds the path's end point, waits until it has stopped (STOPPED_SPEED_IN_PER_SEC, or
@@ -71,29 +73,41 @@ public abstract class BioBuzzLM32TipAutoBase extends OpMode {
     /**
      * Flower down while driving it (and during its dwell / shot)? User rule 2026-12-04: DOWN the whole way TO each
      * flower intake (movetoflower1 + shootpreset to flower 1, movetoflower2 to flower 2) and during the intake path,
-     * then UP after the intake path (it changes when the next path starts). Flower 1 -> flower 2 goes straight from
-     * one approach into the next, so it stays down from movetoflower1 until shootflower2 starts.
+     * then UP after the intake path (it changes when the next path starts). Exception: movetoflower2 drives with it UP.
      */
-    private static final boolean[] FLOWER_DOWN  = {false, true, true, true, true, true, false, false};
+    // movetoflower2 UP (user 2026-12-05): lifted for the whole drive to flower 2, back DOWN when intakeflower2 starts.
+    private static final boolean[] FLOWER_DOWN  = {false, true, true, true, false, true, false, false};
     /**
      * When a path wants the flower UP but it is down, wait this long (s, from the path's start) before lifting it.
      * shootflower2: 3 s (user 2026-12-04: lifting right after flower 2 nearly hit the flower). The wait keeps
      * running into the next path if this one ends first.
      */
-    private static final double[] FLOWER_UP_DELAY_SEC = {0, 0, 0, 0, 0, 0, 3.0, 0};
+    // shootflower2 3.0 -> 1.0 (user 2026-12-05): lift about 1 s into the path, then it stays up (park is up too).
+    private static final double[] FLOWER_UP_DELAY_SEC = {0, 0, 0, 0, 0, 0, 1.0, 0};
+    /**
+     * Put the flower DOWN when this path ends (robot holding its end point), before the dwell. movetoflower2
+     * (user 2026-12-05): drive up with the flower UP, stop, flower down, wait DWELL_SEC (0.5 s) so it is all the way
+     * down, THEN intakeflower2 goes in under the flower.
+     */
+    private static final boolean[] FLOWER_DOWN_AT_END = {false, false, false, false, true, false, false, false};
     /**
      * Extra flywheel velocity (ticks/s) on top of the teleop regression while on this path (driving, settling and
      * shooting at its end). shootpreset +30 (user 2026-12-04). Not used for the preload.
      */
     private static final double[] VELOCITY_BOOST = {0, 0, 30, 0, 0, 0, 0, 0};
-    /** Run the intake while driving it? (Solo2: on for everything but the last path.) */
-    private static final boolean[] INTAKE_ON    = {true, true, true, true, true, true, true, false};
+    /**
+     * Run the intake while driving it? User 2026-12-05: ONLY on the intake paths (intakepreset, intakeandshootflower1,
+     * intakeflower2). Move-only paths drive with it off; a volley still runs it (startFeed) while shooting.
+     */
+    private static final boolean[] INTAKE_ON    = {true, false, false, true, false, true, false, false};
     /** Stop and shoot when it arrives? 2 tip = preload + shootpreset + intakeandshootflower1 + shootflower2. */
     private static final boolean[] SHOOT_AT_END = {false, false, true, true, false, false, true, false};
     /** Stay still (intake running) this long after arriving, before shooting / the next path. */
-    private static final double[] DWELL_SEC     = {0.3, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0};
+    // movetoflower2 0.5 (user 2026-12-05): wait there for the flower to get all the way down (FLOWER_DOWN_AT_END).
+    private static final double[] DWELL_SEC     = {0.3, 0.0, 0.0, 0.5, 0.5, 1.0, 0.0, 0.0};
     /** Intake paths must actually finish driving (!isBusy, like Solo2) so the robot gets all the way in. */
-    private static final boolean[] DRIVE_ALL_THE_WAY = {true, false, false, true, false, true, false, false};
+    // movetoflower2 true (user 2026-12-05): really get to the end point before the flower goes down.
+    private static final boolean[] DRIVE_ALL_THE_WAY = {true, false, false, true, true, true, false, false};
     /** Drive power for the whole path (Solo2 PRESET_MAX_POWER 0.3: slow so the side balls don't scatter). */
     // intakepreset 0.3 -> 0.25 (user 2026-12-04: a little slower)
     private static final double[] MAX_POWER     = {0.25, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
@@ -367,6 +381,7 @@ public abstract class BioBuzzLM32TipAutoBase extends OpMode {
             // Hold the end point; if stuck, hold right here instead of pushing into the wall.
             follower.hold(arrived ? paths.route[index].endPose() : pose);
         }
+        if (FLOWER_DOWN_AT_END[index]) setFlower(true); // standing still now: lower it, the dwell lets it get there
         if (DWELL_SEC[index] > 0) setState(State.DWELL);
         else afterDwell();
     }
@@ -442,7 +457,7 @@ public abstract class BioBuzzLM32TipAutoBase extends OpMode {
         int n = paths.route.length;
         if (FLOWER_DOWN.length != n || INTAKE_ON.length != n || SHOOT_AT_END.length != n || DWELL_SEC.length != n
                 || DRIVE_ALL_THE_WAY.length != n || MAX_POWER.length != n || DRIVE_TIMEOUT_SEC.length != n
-                || FLOWER_UP_DELAY_SEC.length != n || VELOCITY_BOOST.length != n
+                || FLOWER_UP_DELAY_SEC.length != n || VELOCITY_BOOST.length != n || FLOWER_DOWN_AT_END.length != n
                 || paths.names.length != n) {
             return "LM3 2 Tip tables don't match the " + n + " paths (check the per-path tables at the top)";
         }
