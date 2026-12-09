@@ -46,7 +46,13 @@ public final class BioBuzzConfig {
     /** Infinite turret gearing: 30 tooth motor gear drives the 116 tooth turret gear (turret turns 30/116 rev per motor rev). */
     public static final double TURRET_GEAR_TEETH_MOTOR  = 30;
     public static final double TURRET_GEAR_TEETH_TURRET = 116;
-    /** Encoder ticks per degree of TURRET rotation = 145.1 * 116/30 / 360 = ~1.5585 (561 ticks per full turret turn). */
+    /**
+     * Encoder ticks per degree of TURRET rotation = 145.1 * 116/30 / 360 = ~1.5585 (561 ticks per full turret turn).
+     * TURRET_LIMIT_ANGLE_DEG (-8.92) was measured with this value.
+     * 2026-12-07: "Turret Encoder Tuner" (hand-turned whole turns) measured 1.53056 (~551 ticks/turn), 1.8% lower. Gear
+     * ratios can't drift, so either that measurement slipped or a gear isn't the tooth count above (114 teeth would
+     * give 1.5316). Count the teeth before switching to 1.53056 (and re-measure TURRET_LIMIT_ANGLE_DEG if you do).
+     */
     public static final double TURRET_TICKS_PER_DEGREE =
             TURRET_MOTOR_TICKS_PER_REV * (TURRET_GEAR_TEETH_TURRET / TURRET_GEAR_TEETH_MOTOR) / 360.0;
     /** Turret angle convention: 0 = robot RIGHT, 90 = robot FRONT, 180 = left, 270 = back, positive = counter-clockwise (infinite, no wrap). */
@@ -74,18 +80,41 @@ public final class BioBuzzConfig {
      * 2026-12-04: after the creep fix (30 deg/s, midpoint edge): -9.13, -8.49, -9.13 -> average -8.92 (CURRENT VALUE).
      * Used by the teleop's gamepad2 circle homing. Any +-360 equivalent works (the turret is infinite).
      */
+    // Measured with TURRET_TICKS_PER_DEGREE = 1.5585 (gear math). If ticks/deg ever changes, this must be re-measured.
     public static final double TURRET_LIMIT_ANGLE_DEG = -8.92;
-    /** Re-home on every clockwise pass over the magnet while aiming (false = only on start / button homing). */
+    /**
+     * 2026-12-07 two-edge homing: after the clockwise hit on the left edge, the button homing crosses the magnet, comes
+     * back COUNTER-clockwise onto the right edge, and uses the middle of the two hits. Gear slop and switch delay push the
+     * two hits opposite ways, so the middle cancels both. false = old single-edge homing.
+     */
+    public static final boolean TURRET_HOME_TWO_EDGE = true;
+    /**
+     * Turret angle of the MIDDLE of the magnet band (front = 90 frame). NaN = not measured yet: two-edge homing still runs
+     * and measures it, but homes on TURRET_LIMIT_ANGLE_DEG (left edge) and shows "Paste as TURRET_MAGNET_CENTER_DEG".
+     * HOW TO MEASURE: home (circle), drive to a known spot, trim (dpad L/R) until the turret really points at the goal,
+     * then paste the number the telemetry shows (it already subtracts the trim). Do it from 2-3 spots and average.
+     */
+    public static final double TURRET_MAGNET_CENTER_DEG = Double.NaN;
+    /** Two-edge homing: crossing the magnet clockwise for more than this and still on it = give up on the 2nd edge. */
+    public static final double TURRET_HOME_CROSS_MAX_DEG = 30.0;
+    /**
+     * Re-home a little on every slow CLOCKWISE pass over the magnet while aiming (false = only the circle button).
+     * Every pass's error is shown on telemetry either way, which is the live "is the belt slipping" check.
+     */
     public static final boolean TURRET_REHOME_ON_PASS = true;
     /**
      * Ignore a pass if the turret moved more than this in one loop: the edge is placed halfway between two loops, so a
      * fast pass is less exact. Max error is about half of this.
      */
     public static final double TURRET_REHOME_MAX_STEP_DEG = 4.0;
+    /** Each accepted pass fixes this fraction of its error (passes are less exact than the button homing). */
+    public static final double TURRET_PASS_GAIN = 0.5;
+    /** A pass that disagrees by more than this (deg) is ignored (noise / a bounce); press circle for a real home. */
+    public static final double TURRET_PASS_MAX_CORRECTION_DEG = 10.0;
     // ---- Teleop button homing (gamepad2 circle). Reworked 2026-12-03: never gives up, speed-controlled seeks. ----
     /**
      * Starting power of the slow clockwise creep onto the magnet edge (the speed loop adjusts it from there).
-     * 2026-12-04: 0.34 = TURRET_KS (was 0.2, below friction: it sat still, built up, then lurched into the magnet at 103 deg/s).
+     * 2026-12-04: 0.34 = TURRET_HOME_KS (was 0.2, below friction: it sat still, built up, then lurched into the magnet at 103 deg/s).
      */
     public static final double TURRET_HOME_POWER = 0.34;
     /** Teleop homing first drives (by encoder, shortest way) to this far counter-clockwise of the magnet edge... */
@@ -110,10 +139,9 @@ public final class BioBuzzConfig {
     public static final double TURRET_HOME_SEEK_MAX_SPEED_DEG_PER_SEC = 300.0; // 2026-12-04 slower (was 600)
     /** Slow creep speed onto the exact edge (deg/s). Lower if "Last home correction" jumps around. TUNE */
     public static final double TURRET_HOME_CREEP_SPEED_DEG_PER_SEC = 20.0; // 2026-12-04 slower (was 30, before 40)
-    /**
-     * Creep power = TURRET_KS + TURRET_KV x creep speed + this x (creep speed - actual speed). Smooth, no brake/go
-     * switching (that was the jitter at the switch, 2026-12-04). Too far past 30 deg/s = raise; buzzes = lower. TUNE
-     */
+    /** Friction power used by homing (measured: what keeps the turret turning). */
+    public static final double TURRET_HOME_KS = 0.34;
+    /** Creep power = TURRET_HOME_KS + this x (creep speed - actual speed). TUNE */
     public static final double TURRET_HOME_CREEP_KP = 0.004;
     /** Speed loop: power change per second per deg/s of speed error. Also pushes through friction stalls. TUNE */
     public static final double TURRET_HOME_SPEED_GAIN = 0.005;
@@ -140,66 +168,17 @@ public final class BioBuzzConfig {
      */
     public static final double TURRET_POWER_SIGN = -1.0;
     // Softened 2026-11-20 (was KP 0.065, KD 0.004, max 1.0, min 0.08, deadband 0.10, which buzzed: one encoder tick is ~0.64 deg).
-    // FASTER 2026-12-03 (was KP 0.04, KD 0.001, max 0.8). The D term now uses the hub's measured turret velocity instead
-    // of the angle change per loop (that one jumped ~30 deg/s per encoder tick), so it can take more D without buzzing.
-    // Overshoots / buzzes = lower KP or raise KD. Still sluggish = raise KP in 0.005 steps. Old values = revert.
-    // 2026-12-04: aiming = KS + KV feedforward + KP + KD on (target speed - speed), with a deadband (see BioBuzzTurret).
-    // These are the STARTING values: tune live with "Turret Gain Tuner Red / Blue" in Panels (Configurables -> "TurretGainTunerBase"), then
-    // copy the numbers here.
-    public static final double TURRET_KP        = 0.035; // 2026-12-04 a bit less oscillation (was 0.04; before 0.05): loop speed KP/(KV+KD) ~ 15/s
-    public static final double TURRET_KD        = 0.0025; // 2026-12-04 a bit less oscillation (was 0.002, before 0.0015; now on target speed - speed)
-    public static final double TURRET_MAX_POWER = 1.0;  // was 0.8
-    /** NOT used for aiming any more (KS does that job). Only the old "Turret Panels Test" / "Turret Limit Panels". */
+    // Plain PD aiming (the 2026-12-02 values).
+    public static final double TURRET_KP        = 0.04; // TUNE
+    public static final double TURRET_KD        = 0.001; // TUNE (higher = less overshoot)
+    public static final double TURRET_MAX_POWER = 0.8;
+    /** Minimum power to overcome friction while still outside the deadband. TUNE */
     public static final double TURRET_MIN_POWER = 0.16;
-    /**
-     * Static friction: always added toward the target, so the final few degrees don't slowly creep in. TUNE: raise if
-     * it still creeps / stops short at the end, lower if it overshoots / buzzes around the target.
-     * 2026-12-03: 0.10 -> 0.16 when MIN_POWER (0.16) was removed, so it still pushes at least as hard as before.
-     */
-    public static final double TURRET_KS = 0.34; // 2026-12-04 MEASURED: keeps turning after a push (was 0.35)
-    /**
-     * KS (toward the target) fades in over this many degrees OUTSIDE the deadband: 0 at the deadband edge, full KS at
-     * deadband + this. Stops KS from kicking the turret back across the deadband (that was the shake around the target).
-     */
-    public static final double TURRET_KS_RAMP_DEG = 1.0; // 2026-12-04 still shaky at 0.5: 2 ticks off gave full KS (was 0.5, before 1.0): from the deadband edge, 0 = full KS right at the edge
-    /**
-     * 2026-12-04 velocity FEEDFORWARD: power per deg/s the target angle is moving (robot turning / driving past the goal).
-     * Full speed is ~1800 deg/s, so ~1/1800 = 0.00055 is the physics guess. 0 = off. TUNE with "Turret Gain Tuner" KV mode.
-     */
-    // 2026-12-04 MEASURED with "Turret KV Auto Tuner": 0.00057. (Before: 0.0004 / 0.0005 were estimates from the motor's
-    // free speed; 0.0004 was too low = the turret lagged up to ~8 deg while the robot spun.)
-    public static final double TURRET_KV = 0.00057;
-    /**
-     * 2026-12-04 MEASURED ("Turret KV Auto Tuner" line fit, CCW + CW: 0.42 -> ~455, 0.50 -> ~567, 0.58 -> ~729,
-     * 0.66 -> ~858 deg/s): friction while the turret is already SPINNING = 0.162. That is about half of TURRET_KS (0.34,
-     * what it takes to keep it going from slow / a stop). Used for the KS ALONG the target's motion while the robot turns:
-     * with 0.34 there, KS + KV x speed over-fed the turret by ~0.18 power (~300 deg/s too fast) and KP / KD had to fight it
-     * (the jump / overshoot when rotating). KS (0.34) still gets it unstuck when correcting toward the target.
-     */
-    public static final double TURRET_KS_TRACK = 0.162;
-    /**
-     * 2026-12-04 DEADBAND: within this many degrees of the target, KP and the KS push toward the target stop (only the
-     * feedforward and KD damping stay), so it doesn't hunt between encoder ticks (1 tick = ~0.64 deg). Keep it well under
-     * SHOT_GATE_TURRET_OPEN_DEG (2.5). TUNE with "Turret Gain Tuner" AIM mode.
-     */
-    public static final double TURRET_DEADBAND_AIM_DEG = 1.0; // 2026-12-04 still shaky at 0.7: now 1 tick (0.64) is inside, 2 ticks outside
-    /** KS along the target's motion: 0 below TRACK_MIN (heading / velocity noise while the robot sits still), fading
-     *  in to full at TRACK_FULL target speed (deg/s). */
-    // 2026-12-04: back to 5 / 15 (8 / 30 was tried): with a wide ramp, slow robot turns (~10-30 deg/s) only got part of
-    // KS, below friction, so the turret stuck, built up error, then jumped (stick-slip).
-    public static final double TURRET_KS_TRACK_MIN_DEG_PER_SEC = 5.0;
-    public static final double TURRET_KS_TRACK_FULL_DEG_PER_SEC = 15.0;
-    /**
-     * 2026-12-04 fix for "oscillates around the target, then locks": KS toward the target fades OUT as the turret
-     * moves toward the target faster than this (deg/s, relative to the target's own motion). Full KS when stuck /
-     * slow (to break friction), none when already coasting in, so friction brakes it instead of KS pushing it past.
-     * Lower = calmer (slower final approach), higher = snappier (more overshoot). TUNE in Turret Gain Tuner AIM mode.
-     */
-    public static final double TURRET_KS_CUTOFF_SPEED_DEG_PER_SEC = 40.0; // 2026-12-04 a bit less oscillation (was 50)
-    /** HOMING ONLY now (teleop circle staging, "is it slow"). Aiming no longer uses it. */
+    /** TURRET_MIN_POWER only applies below this turret speed, so it doesn't cancel the braking. Also used by homing. */
     public static final double TURRET_STALL_SPEED_DEG_PER_SEC = 80.0;
-    /** Old turret test OpModes only (Turret Panels Test / Limit Panels). Aiming uses TURRET_DEADBAND_AIM_DEG. */
-    public static final double TURRET_DEADBAND_DEG = 1.0;
+    public static final double TURRET_DEADBAND_DEG = 1.0; // ~1.5 encoder ticks
+    /** Static-friction push toward the target outside the deadband. TUNE: raise if it stops short of the target. */
+    public static final double TURRET_KS = 0.10;
 
     /** How fast gamepad2 dpad left/right moves the trim. */
     public static final double TURRET_TRIM_RATE_DEG_PER_SEC = 10.0;
@@ -211,47 +190,14 @@ public final class BioBuzzConfig {
     /** ...at this rate (deg/s) for as long as the button stays held. */
     public static final double TURRET_TRIM_HOLD_RATE_DEG_PER_SEC = 30.0;
 
-    // ================= OLD PREDICTIVE AIMING =================
-    // Only BioBuzzTurret.aimAtGoal(pose, velX, velY) uses these (Turret Drive Test). The teleop uses ShotSolver below.
+    // ================= PREDICTIVE AIMING (BioBuzzTurret.aimAtGoal) =================
     public static final double PROJECTILE_SPEED_IN_PER_SEC = 193.75; // Decode value
     public static final double SYSTEM_DELAY_SECONDS        = 0.0;
     public static final double MIN_SPEED_FOR_PREDICTION    = 2.0;    // in/s
 
-    // ================= SHOOT ON THE MOVE (teleop, ShotSolver) =================
-    /**
-     * true = lead the shot for the robot's motion: turret aims at a virtual goal (goal - velocity x flight time) and the
-     * flywheel uses the distance to it. Also turns on the goal hysteresis / latch and the shot gate below.
-     * false = the same aim point and distance as before (the turret speed-ups and feedforward stay on either way).
-     */
-    public static final boolean SHOOT_ON_MOVE = false; // 2026-12-04 off by default for the turret drift test (was true)
-    /**
-     * Flight time (s) = SOTM_TOF_SCALE * (SOTM_TOF_INTERCEPT_SEC + SOTM_TOF_SEC_PER_INCH * distance).
-     * PLACEHOLDER = Decode's 193.75 in/s. MEASURE IT: 240 fps slow-mo from the side, count frames from the ball leaving
-     * the wheel to it crossing the goal, at 4-6 distances (distance = the "Distance" telemetry), fit a line. TUNE
-     */
-    public static final double SOTM_TOF_INTERCEPT_SEC = 0.0;
-    public static final double SOTM_TOF_SEC_PER_INCH  = 1.0 / 193.75;
-    /** Quick field knob: multiplies the flight time. Shots land BEHIND the way you're driving = raise, AHEAD = lower. */
-    public static final double SOTM_TOF_SCALE = 1.0;
-    /** Delay from reading the pose to the ball leaving (s): the robot is this far ahead when it fires. TUNE 0.05-0.12 */
-    public static final double SOTM_LATENCY_SEC = 0.08;
-    /** Velocity smoothing: weight of the newest Pinpoint reading (1 = no smoothing, lower = smoother but laggier). */
-    public static final double SOTM_VEL_SMOOTHING = 0.5;
-    /** The robot must cross a goal-zone line (y split, x limits) by this much before the aim point switches (inches). */
-    public static final double SOTM_GOAL_HYSTERESIS_IN = 3.0;
-    /** true = while the shoot trigger is held the aim point zone is frozen, so a volley never switches goals. */
-    public static final boolean SOTM_LATCH_GOAL_WHILE_SHOOTING = true;
-    /** Drive speed multiplier while the shoot trigger is held (1 = no limit). Lower it if moving shots are wild. */
-    public static final double SOTM_DRIVE_SCALE_WHILE_SHOOTING = 1.0;
-
-    // ---- Shot gate (only with SHOOT_ON_MOVE): the trigger only opens the blocker when the shot will be good ----
-    public static final boolean SHOT_GATE_ENABLED = true;
-    /** Opens when the turret is within this of its target (deg)... */
+    // ================= SHOT READY (autos) =================
+    /** Autos count the turret as aimed when it is within this of its target (deg). */
     public static final double SHOT_GATE_TURRET_OPEN_DEG = 2.5;
-    /** ...and the flywheel is within this of its target (ticks/s). */
-    public static final double SHOT_GATE_VELOCITY_TOL = 100;
-    /** Once open it only closes again if the turret gets this far off (deg) or the trigger is let go. */
-    public static final double SHOT_GATE_TURRET_CLOSE_DEG = 5.0;
 
     // ================= SHOOTER =================
     // velocity (ticks/s) = A*d^2 + B*d + C per alliance, see BioBuzzAlliance. Re-run your regression. TUNE

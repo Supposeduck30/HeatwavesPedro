@@ -7,7 +7,6 @@ import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
-import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -30,7 +29,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
  *
  * The turret auto-aims at the same goal point the teleop uses (picked by the robot's y, split at 70), and the
  * distance shown is from the turret to that goal point, the same number the teleop will feed the regression.
- * TURRET = the teleop's exactly: the same ShotSolver (smoothed velocity, goal choice) and the same loop speed (MANUAL
+ * TURRET = the teleop's exactly: the same ShotSolver (goal choice) and the same loop speed (MANUAL
  * bulk reads + only-send-when-changed writes). Without those this loop ran much slower and the turret oscillated.
  *
  * HOW TO COLLECT: drive to a spot, adjust the velocity until shots go in, press gamepad2 square to save
@@ -144,7 +143,6 @@ public abstract class RegressionTestBase extends OpMode {
         }
         follower.manual(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x);
         Pose pose = follower.pose();
-        Velocity vel = follower.velocity();
 
         /* ---------- TARGET VELOCITY: dpad up/down = big step, right/left = small step ---------- */
         if (gamepad2.dpad_up && !lUp)       TARGET_VELOCITY += BIG_STEP;
@@ -160,8 +158,8 @@ public abstract class RegressionTestBase extends OpMode {
         if (gamepad2.options) {
             turret.resetEncoder();
         }
-        solver.update(pose, vel.vx, vel.vy, vel.omega, shooting);
-        turret.aimAtAngle(solver.getTurretAngleDeg(), solver.getTurretRateDegPerSec());
+        solver.update(pose);
+        turret.aimAtAngle(solver.getTurretAngleDeg());
         double distance = solver.getDistance();
 
         /* ---------- SHOOTER (always running) + SHOOT ---------- */

@@ -5,7 +5,6 @@ import static org.firstinspires.ftc.teamcode.biobuzz.teleop.BioBuzzConfig.*;
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
-import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -111,7 +110,6 @@ public abstract class PowerTestBase extends OpMode {
         if (gamepad1.triangle) follower.setPose(alliance.resetPose);
         follower.manual(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x);
         Pose pose = follower.pose();
-        Velocity vel = follower.velocity();
 
         /* ---------- TURRET: the teleop's tracking ---------- */
         boolean shooting = gamepad2.right_trigger > 0.1;
@@ -120,8 +118,8 @@ public abstract class PowerTestBase extends OpMode {
         lLeft = gamepad2.dpad_left;
         lRight = gamepad2.dpad_right;
         if (gamepad2.options) turret.resetEncoder();
-        solver.update(pose, vel.vx, vel.vy, vel.omega, shooting);
-        turret.aimAtAngle(solver.getTurretAngleDeg(), solver.getTurretRateDegPerSec());
+        solver.update(pose);
+        turret.aimAtAngle(solver.getTurretAngleDeg());
 
         /* ---------- SHOOTER: raw power, square toggles ---------- */
         if (gamepad2.square && !lSquare) shooterOn = !shooterOn;

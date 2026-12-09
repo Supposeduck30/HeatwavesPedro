@@ -4,7 +4,6 @@ import static org.firstinspires.ftc.teamcode.biobuzz.teleop.BioBuzzConfig.*;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
-import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -16,6 +15,7 @@ import com.qualcomm.robotcore.hardware.TouchSensor;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -47,15 +47,17 @@ import java.util.List;
  *      until it finds it, never faster than TURRET_HOME_SEEK_STEP_DEG per loop so it can't skip the magnet, and slower
  *      after every empty full turn. Then it backs off TURRET_HOME_BACKOFF_DEG and creeps in for the exact edge.
  *   Speeds are held by a speed loop, so friction / cable drag can't stall it (the power rises until it moves).
+ *   4) TWO-EDGE (TURRET_HOME_TWO_EDGE): after the clockwise hit it CROSSES the magnet, goes TURRET_HOME_BACKOFF_DEG past
+ *      it, then creeps back COUNTER-clockwise onto the right edge (RETURN_SEEK). The middle of the two hits cancels gear
+ *      slop and switch delay. Homes on that middle (TURRET_MAGNET_CENTER_DEG) once it is measured, else on the left edge.
+ *   Done: the angle is shifted to the nearest equivalent (+-360, turn count kept) and the trim goes back to the start trim
+ *   (the drift the driver was trimming out is now gone).
+ * PASS RE-HOME (TURRET_REHOME_ON_PASS): while aiming, every slow clockwise pass over the magnet fixes TURRET_PASS_GAIN of
+ * its error. Every pass's error is on telemetry: it is the live "is the belt slipping" check.
  * If the switch is missing from the robot config, circle does nothing.
  *
  * Shooter uses the hub velocity PIDF (SHOOTER_P / I / D / F). The target comes from the distance-to-goal regression
  * (velA / velB / velC in {@link BioBuzzAlliance}), never below MIN_SHOOTER_VELOCITY (no top cap). Tunables: {@link BioBuzzConfig}.
- *
- * SHOOT ON THE MOVE ({@link ShotSolver}, Panels ShotSolver.SOTM_ON, starts at BioBuzzConfig SHOOT_ON_MOVE): the turret aims at a virtual goal shifted back by
- * (robot velocity x flight time) and the flywheel uses the distance to it. The goal zone is frozen while the trigger is
- * held, and the trigger only opens the blocker once the turret is on target and the flywheel is at speed (shot gate;
- * gamepad2 triangle still forces it open).
  */
 public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
@@ -66,7 +68,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     /** After this long the screen warns that homing is still searching (it never gives up on its own). */
     public static final long HOMING_WARN_MS = 8000;
 
-    private enum Homing { NO_SWITCH, IDLE, STAGING, FAST_SEEK, BACKING_OFF, SEEKING, HOMED }
+    private enum Homing { NO_SWITCH, IDLE, STAGING, FAST_SEEK, BACKING_OFF, SEEKING, CROSSING, RETURN_SEEK, HOMED }
 
     private TouchSensor magSwitch; // configured as "REV Touch Sensor"; isPressed() = magnet detected
     private DcMotorEx turretMotor;
@@ -91,6 +93,26 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     private double loopDtAvg = 0.02;          // smoothed loop time (s), sets the safe sweep speed
     private long stageStallSinceMs = -1;      // when staging got stuck (-1 = moving)
     private long lastHomingNanos;
+    // Two-edge homing (raw motor ticks)
+    private double leftEdgeTicks;             // clockwise hit (left edge)
+    private double crossExitTicks = Double.NaN; // CROSSING: where it came off the far side of the magnet
+    private int crossStartTicks, returnStartTicks;
+    // Results / diagnostics (angles in the frame right after the last home, wrapped to -180..180)
+    private double homedLeftEdgeDeg = Double.NaN; // left edge: reference for pass re-homes
+    private double homedCenterDeg = Double.NaN;   // band middle (two-edge homes only)
+    private double lastBandWidthDeg = Double.NaN;
+    private String homedOn = "-";
+    private final List<Double> homeCorrections = new ArrayList<>();
+    private final List<Double> bandWidths = new ArrayList<>();
+    // Pass re-homing (runs every loop, applies only while not homing)
+    private int passPrevTicks;
+    private boolean passPrevPressed;
+    private int passClearLoops = 0;
+    private int passLastDir = 0;              // +1 = CCW, -1 = CW (sticky)
+    private boolean passEdgePending = false;
+    private double passEdgeTicks;
+    private int passesApplied = 0, passesRejected = 0;
+    private final List<Double> passErrors = new ArrayList<>();
     private boolean lastGamepad2Options = false;
     // ========================================================
 
@@ -127,7 +149,6 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
     private BioBuzzTurret turret;
     private ShotSolver solver;
-    private boolean gateOpen = false; // shot gate state while the trigger is held
 
     /** true = field-centric driving (stick up = away from the driver, whatever way the robot faces). */
     private final boolean fieldCentric;
@@ -201,6 +222,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         if (magSwitch != null) {
             turretMotor = hardwareMap.get(DcMotorEx.class, TURRET); // the same motor BioBuzzTurret drives
             homing = Homing.IDLE;
+            passPrevTicks = turretMotor.getCurrentPosition();
+            passPrevPressed = magnetDetected();
         }
 
     }
@@ -270,9 +293,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         }
 
         boolean shooting = gamepad2.right_trigger > 0.1;
-        double driveScale = ShotSolver.SOTM_ON && shooting ? SOTM_DRIVE_SCALE_WHILE_SHOOTING : 1.0;
-        double driveForward = -gamepad1.left_stick_y * driveScale;
-        double driveStrafe  = -gamepad1.left_stick_x * driveScale;
+        double driveForward = -gamepad1.left_stick_y;
+        double driveStrafe  = -gamepad1.left_stick_x;
         if (fieldCentric) {
             // "Stick up" = the way the driver looks at the field. Rotate the stick from that frame into the robot's
             // frame using the odometry heading (so the robot must start in its start pose, or come from auto).
@@ -285,19 +307,17 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             driveForward = f;
             driveStrafe = s;
         }
-        follower.manual(driveForward, driveStrafe, -gamepad1.right_stick_x * driveScale);
+        follower.manual(driveForward, driveStrafe, -gamepad1.right_stick_x);
 
         long nowNanos = System.nanoTime();
         Pose pose = follower.pose();
 
-        // Goal + shot solution. Velocity straight from the Pinpoint (field frame, in/s, omega rad/s).
         // Goal: automatic by the robot's y when the alliance has a split, else gamepad2 options toggles it.
         if (Double.isNaN(alliance.autoGoalSplitY) && gamepad2.options && !lastGamepad2Options) {
             solver.toggleManualGoal();
         }
         lastGamepad2Options = gamepad2.options;
-        Velocity vel = follower.velocity();
-        solver.update(pose, vel.vx, vel.vy, vel.omega, shooting);
+        solver.update(pose);
 
         // Turret: auto-aim at the goal (A/B picked by the robot's side of the halfway mark). dpad left/right = trim
         // Drift correction (left = CCW, right = CW):
@@ -341,17 +361,18 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         }
         lastGamepad2Circle = gamepad2.circle;
 
+        // Slow clockwise passes over the magnet while aiming: measure (and partly fix) the drift.
+        if (magSwitch != null) trackPass();
         // While homing, the turret ignores goal tracking and runs on raw power.
         if (updateHoming()) {
             if (turretLocked) {
                 turret.hold();
             } else {
-                // Lead (if ShotSolver.SOTM_ON) + feedforward so it keeps up while the robot drives / turns
-                turret.aimAtAngle(solver.getTurretAngleDeg(), solver.getTurretRateDegPerSec()); // gains: Turret Gain Tuner
+                turret.aimAtAngle(solver.getTurretAngleDeg());
             }
         }
 
-        // Shooter: the flywheel always runs at the PIDF target. Distance = to the virtual goal when shooting on the move.
+        // Shooter: the flywheel always runs at the PIDF target.
         double velocity = shooter.getVelocity();
         double distance = solver.getDistance();
         double shooterTarget = Math.max(MIN_SHOOTER_VELOCITY,
@@ -359,20 +380,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         if (shooterCache.changed(shooterTarget)) shooter.setVelocity(shooterTarget);
 
         // Right trigger (hold) = shoot: open the blocker and feed at the shooter feed power (same as Shooter Graph Test).
-        // Shot gate (ShotSolver.SOTM_ON + SHOT_GATE_ENABLED): opens once the turret is on target and the flywheel is at
-        // speed, then stays open unless the turret drifts past SHOT_GATE_TURRET_CLOSE_DEG. Turret check skipped while
-        // locked / homing (aim is manual then).
-        double turretErr = Math.abs(turret.getError());
-        boolean turretAuto = !turretLocked && !isHoming();
-        if (!shooting || !ShotSolver.SOTM_ON || !SHOT_GATE_ENABLED) {
-            gateOpen = shooting;
-        } else if (gateOpen) {
-            gateOpen = !turretAuto || turretErr <= SHOT_GATE_TURRET_CLOSE_DEG;
-        } else {
-            gateOpen = (!turretAuto || turretErr <= SHOT_GATE_TURRET_OPEN_DEG)
-                    && Math.abs(shooterTarget - velocity) <= SHOT_GATE_VELOCITY_TOL;
-        }
-        double blockerPos = gateOpen || gamepad2.triangle ? BLOCKER_OPEN : BLOCKER_BLOCK;
+        double blockerPos = shooting || gamepad2.triangle ? BLOCKER_OPEN : BLOCKER_BLOCK;
         if (blockerCache.changed(blockerPos)) blocker.setPosition(blockerPos);
 
         // Flower: gamepad1 cross toggles
@@ -422,12 +430,24 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         }
         telemetry.addData("Mag switch", magSwitch == null ? "-" : (magnetDetected() ? "MAGNET" : "clear"));
         telemetry.addData("Last home correction (deg)", Double.isNaN(lastHomeCorrectionDeg) ? "-"
-                : String.format("%.2f (drift that was removed)", lastHomeCorrectionDeg));
+                : String.format("%.2f (drift that was removed; homed on %s)", lastHomeCorrectionDeg, homedOn));
+        // DIAGNOSIS. Press circle twice in a row without driving: the 2nd correction should be ~0 (< ~0.5). Bigger =
+        // the homing / switch / magnet mount isn't repeatable. Band width should stay the same every home (+-0.5).
+        // Pass errors growing as you play = the belt / gears are skipping (each pass shows the drift since the last).
+        telemetry.addData("Home corrections (last 5)", fmtList(homeCorrections));
+        telemetry.addData("Magnet band width (last 5)", fmtList(bandWidths));
+        telemetry.addData("Pass errors (last 5)", "%s  (%d applied, %d ignored)", fmtList(passErrors),
+                passesApplied, passesRejected);
         // Calibration by aim: right after a rehome, robot still at a known pose, trim (dpad L/R) until the turret really
-        // points at the hive. The trim it needed is the home constant's error, so this is the value to paste.
+        // points at the goal. The trim it needed (the rehome reset it to the start trim) is the home constant's error.
         if (homing == Homing.HOMED) {
-            telemetry.addData("Paste as TURRET_LIMIT_ANGLE_DEG", "%.2f  (= %.2f - trim %.2f; only after rehome + trim onto the hive, still)",
-                    TURRET_LIMIT_ANGLE_DEG - turret.getTrim(), TURRET_LIMIT_ANGLE_DEG, turret.getTrim());
+            double addedTrim = turret.getTrim() - alliance.startTrimDeg;
+            if (!Double.isNaN(homedCenterDeg)) {
+                telemetry.addData("Paste as TURRET_MAGNET_CENTER_DEG", "%.2f  (only right after a rehome + trim onto the goal)",
+                        homedCenterDeg - addedTrim);
+            }
+            telemetry.addData("Paste as TURRET_LIMIT_ANGLE_DEG", "%.2f  (only right after a rehome + trim onto the goal)",
+                    homedLeftEdgeDeg - addedTrim);
         }
         // Calibration: on the FIRST home after an init with the turret exactly forward (and before spinning it much),
         // the encoder angle at the hit is where the magnet edge really is, measured with the same motion homing uses.
@@ -435,27 +455,24 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             telemetry.addData("Edge by encoder", "%.2f  (home #%d, hit at %.0f deg/s CW; config %.2f)",
                     lastHomeEdgeEncoderDeg, homesSinceInit, lastHomeHitSpeedDegPerSec, TURRET_LIMIT_ANGLE_DEG);
         }
-        telemetry.addData("Turret angle / target", "%.1f / %.1f", turret.getAngle(), turret.getTargetAngle());
+        // Angles 0-360. On the ROBOT: 0 = robot right, 90 = front, 180 = left, 270 = back (counter-clockwise from above).
+        telemetry.addData("Turret on robot (0-360)", "%.1f  (target %.1f; 90 = front, 180 = left)",
+                turret.getAngle360(), turret.getTargetAngle360());
+        // On the FIELD: same frame as the robot heading. "Should be" = straight line from the turret to the goal point.
+        double toGoalDeg = BioBuzzTurret.wrap360(
+                solver.getTurretAngleDeg() - TURRET_FRONT_ANGLE_DEG + Math.toDegrees(pose.heading()));
+        telemetry.addData("Turret on field (0-360)", "%.1f  (should be %.1f to the goal, + trim)",
+                turret.getFieldAngle360(pose), toGoalDeg);
+        telemetry.addData("Turret raw angle (no wrap)", "%.1f", turret.getAngle());
         telemetry.addData("Turret error (deg)", "%.1f", turret.getError());
-        telemetry.addData("Turret POINTING vs goal (deg)", "%.1f  (trim %.1f; ~0 when still / SOTM off)",
-                ShotSolver.pointingErrorDeg(pose, turret.getAngle() - turret.getTrim(), solver.getGoalX(), solver.getGoalY()),
-                turret.getTrim());
         telemetry.addData("Turret ticks", turret.getRawTicks());
         telemetry.addData("Turret trim (deg)", "%.1f", turret.getTrim());
         telemetry.addData("Goal", "%s (%.2f, %.2f)", solver.zoneName(), solver.getGoalX(), solver.getGoalY());
-        telemetry.addData("Shoot on move", ShotSolver.SOTM_ON
-                ? String.format("ON  lead %.1f in, flight %.2f s, aim (%.1f, %.1f)", solver.getLeadInches(),
-                        solver.getFlightTime(), solver.getAimX(), solver.getAimY())
-                : "off");
-        telemetry.addData("Robot vel x / y / turn", "%.1f / %.1f in/s, %.0f deg/s", solver.getVx(), solver.getVy(),
-                Math.toDegrees(solver.getOmega()));
-        telemetry.addData("Distance (in)", "%.1f (real %.1f)", distance,
-                Math.hypot(solver.getGoalX() - pose.x(), solver.getGoalY() - pose.y()));
+        telemetry.addData("Distance (in)", "%.1f", distance);
         telemetry.addData("X / Y (in)", "%.2f / %.2f", pose.x(), pose.y());
-        telemetry.addData("Heading (deg)", "%.2f", Math.toDegrees(pose.heading()));
+        telemetry.addData("Robot heading (0-360)", "%.1f", BioBuzzTurret.wrap360(Math.toDegrees(pose.heading())));
         telemetry.addData("Shooter target / actual", "%.0f / %.0f", shooterTarget, velocity);
-        telemetry.addData("Blocker", gateOpen || gamepad2.triangle ? "OPEN"
-                : shooting ? "WAITING (gate: turret / flywheel not ready)" : "BLOCKING");
+        telemetry.addData("Blocker", shooting || gamepad2.triangle ? "OPEN" : "BLOCKING");
         telemetry.addData("Shooting", shooting ? "YES" : "no");
         telemetry.update();
     }
@@ -475,7 +492,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
     private boolean isHoming() {
         return homing == Homing.STAGING || homing == Homing.FAST_SEEK || homing == Homing.BACKING_OFF
-                || homing == Homing.SEEKING;
+                || homing == Homing.SEEKING || homing == Homing.CROSSING || homing == Homing.RETURN_SEEK;
     }
 
     private void beginHoming() {
@@ -490,7 +507,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         backoffPower = TURRET_HOME_BACKOFF_POWER;
         seekPower = 0;
         double angle = turret.getAngle();
-        double toStage = (TURRET_LIMIT_ANGLE_DEG + TURRET_HOME_STAGE_DEG - angle) % 360.0; // shortest way there
+        double toStage = (leftEdgeRefDeg() + TURRET_HOME_STAGE_DEG - angle) % 360.0; // shortest way there
         if (toStage > 180) toStage -= 360;
         if (toStage < -180) toStage += 360;
         stageTargetDeg = angle + toStage;
@@ -502,10 +519,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         rawTurretPower(TURRET_POWER_SIGN * p);
     }
 
-    /** Homing writes the turret motor directly; tell BioBuzzTurret so its "only send when changed" cache isn't stale. */
     private void rawTurretPower(double motorPower) {
         turretMotor.setPower(motorPower);
-        turret.forgetLastPower();
     }
 
     /** Fastest safe sweep speed (deg/s): never more than seekStepDeg per loop, so the magnet can't be skipped. */
@@ -537,6 +552,43 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         boolean stuck = Math.abs(speed) < TURRET_HOME_STALL_SPEED_DEG_PER_SEC;
         double angle = turret.getAngle();
 
+        if (homing == Homing.CROSSING) {
+            // Two-edge, part 1: keep creeping clockwise through the magnet and TURRET_HOME_BACKOFF_DEG past its far side.
+            int ticks = turretMotor.getCurrentPosition();
+            if (magnetDetected()) {
+                if ((crossStartTicks - ticks) / TURRET_TICKS_PER_DEGREE > TURRET_HOME_CROSS_MAX_DEG) {
+                    finishHoming(Double.NaN); // never came off the magnet: home on the left edge only
+                    return true;
+                }
+                prevSeekTicks = ticks;
+                creep(-1, speed);
+                return false;
+            }
+            if (Double.isNaN(crossExitTicks)) crossExitTicks = (prevSeekTicks + ticks) / 2.0;
+            if ((crossExitTicks - ticks) / TURRET_TICKS_PER_DEGREE < TURRET_HOME_BACKOFF_DEG) {
+                creep(-1, speed);
+                return false;
+            }
+            returnStartTicks = ticks;
+            prevSeekTicks = ticks;
+            homing = Homing.RETURN_SEEK;
+        }
+        if (homing == Homing.RETURN_SEEK) {
+            // Two-edge, part 2: creep back COUNTER-clockwise until the magnet = the right edge.
+            int ticks = turretMotor.getCurrentPosition();
+            if (magnetDetected()) {
+                finishHoming((prevSeekTicks + ticks) / 2.0);
+                return true;
+            }
+            if ((ticks - returnStartTicks) / TURRET_TICKS_PER_DEGREE > TURRET_HOME_BACKOFF_DEG + TURRET_HOME_MISS_DEG) {
+                finishHoming(Double.NaN); // missed it on the way back: home on the left edge only
+                return true;
+            }
+            prevSeekTicks = ticks;
+            creep(+1, speed);
+            return false;
+        }
+
         if (homing == Homing.STAGING) {
             // 1) Drive by encoder to just counter-clockwise of where the magnet should be.
             double error = stageTargetDeg - angle;
@@ -551,8 +603,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             boolean tooLong = nowMs - stageStartMs >= TURRET_HOME_STAGE_MAX_MS;
             if ((outside || !slow) && !stalled && !tooLong) {
                 if (outside) {
-                    // Same push as the aiming loop (KS + P), so the last few degrees don't fade below friction.
-                    double power = Math.signum(error) * TURRET_KS + TURRET_KP * error - TURRET_KD * speed;
+                    // Same push as the aiming loop (friction + P), so the last few degrees don't fade below friction.
+                    double power = Math.signum(error) * TURRET_HOME_KS + TURRET_KP * error - TURRET_KD * speed;
                     turretAnglePower(Math.max(-TURRET_HOME_STAGE_POWER, Math.min(TURRET_HOME_STAGE_POWER, power)));
                 } else {
                     rawTurretPower(0); // there but still moving fast: brake before seeking
@@ -609,19 +661,19 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
                 homing = Homing.BACKING_OFF;
                 return false;
             }
-            rawTurretPower(0);
             // The edge is somewhere between last loop (clear) and this loop (magnet): use the middle.
             int nowTicks = turretMotor.getCurrentPosition();
-            double edgeTicks = (prevSeekTicks + nowTicks) / 2.0;
-            double before = turret.getAngle() - (nowTicks - edgeTicks) / TURRET_TICKS_PER_DEGREE; // encoder angle at the edge
-            int offset = (int) Math.round((TURRET_LIMIT_ANGLE_DEG - TURRET_START_ANGLE_DEG) * TURRET_TICKS_PER_DEGREE
-                    - edgeTicks);
-            turret.setEncoderOffset(offset); // the edge now reads TURRET_LIMIT_ANGLE_DEG
-            lastHomeCorrectionDeg = turret.getAngle() - before;
-            lastHomeEdgeEncoderDeg = wrap180(before);
+            leftEdgeTicks = (prevSeekTicks + nowTicks) / 2.0;
             lastHomeHitSpeedDegPerSec = cwSpeed;
-            homesSinceInit++;
-            homing = Homing.HOMED;
+            if (TURRET_HOME_TWO_EDGE) {
+                crossStartTicks = nowTicks;
+                crossExitTicks = Double.NaN;
+                prevSeekTicks = nowTicks;
+                homing = Homing.CROSSING;
+                creep(-1, speed);
+                return false;
+            }
+            finishHoming(Double.NaN);
             return true;
         }
         if (angle < missBelowDeg) {
@@ -636,14 +688,107 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         if (fast) {
             driveClockwise(sweepSpeed(), cwSpeed, dt);
         } else {
-            // Smooth creep: friction + feedforward + a proportional speed correction (coming in too fast = less than
-            // KS, so friction slows it; stuck = more). No integrating / braking, so it doesn't jitter onto the switch.
-            double creep = Math.min(TURRET_HOME_CREEP_SPEED_DEG_PER_SEC, sweepSpeed());
-            seekPower = TURRET_KS + TURRET_KV * creep + TURRET_HOME_CREEP_KP * (creep - cwSpeed);
-            seekPower = Math.max(0, Math.min(TURRET_HOME_STAGE_POWER, seekPower));
-            turretAnglePower(-seekPower);
+            // Smooth creep: friction + a proportional speed correction (coming in too fast = less than
+            // TURRET_HOME_KS, so friction slows it; stuck = more). No integrating / braking, so it doesn't jitter onto the switch.
+            creep(-1, speed);
         }
         return false;
+    }
+
+    /** Creep at TURRET_HOME_CREEP_SPEED_DEG_PER_SEC. dir -1 = clockwise, +1 = counter-clockwise; ccwSpeed in deg/s. */
+    private void creep(int dir, double ccwSpeed) {
+        double target = Math.min(TURRET_HOME_CREEP_SPEED_DEG_PER_SEC, sweepSpeed());
+        seekPower = TURRET_HOME_KS + TURRET_HOME_CREEP_KP * (target - dir * ccwSpeed);
+        seekPower = Math.max(0, Math.min(TURRET_HOME_STAGE_POWER, seekPower));
+        turretAnglePower(dir * seekPower);
+    }
+
+    /** Left-edge angle that pass re-homes and single-edge fallbacks use: the last home's frame, else the config. */
+    private double leftEdgeRefDeg() {
+        return Double.isNaN(homedLeftEdgeDeg) ? TURRET_LIMIT_ANGLE_DEG : homedLeftEdgeDeg;
+    }
+
+    /**
+     * Ends button homing. rightEdgeTicks = the counter-clockwise hit (NaN = single edge). Shifts the angle to the nearest
+     * equivalent (+-360) of the reference so the turn count is kept, and resets the trim.
+     */
+    private void finishHoming(double rightEdgeTicks) {
+        rawTurretPower(0);
+        boolean twoEdges = !Double.isNaN(rightEdgeTicks);
+        double centerTicks = twoEdges ? (leftEdgeTicks + rightEdgeTicks) / 2.0 : Double.NaN;
+        lastBandWidthDeg = twoEdges ? (leftEdgeTicks - rightEdgeTicks) / TURRET_TICKS_PER_DEGREE : Double.NaN;
+
+        double refTicks, refDeg;
+        if (twoEdges && !Double.isNaN(TURRET_MAGNET_CENTER_DEG)) {
+            refTicks = centerTicks;
+            refDeg = TURRET_MAGNET_CENTER_DEG;
+            homedOn = "band middle";
+        } else {
+            refTicks = leftEdgeTicks;
+            refDeg = Double.isNaN(TURRET_MAGNET_CENTER_DEG) ? TURRET_LIMIT_ANGLE_DEG : leftEdgeRefDeg();
+            homedOn = twoEdges ? "left edge (center not set)" : "left edge only";
+        }
+        double before = turret.angleAtMotorTicks(refTicks);
+        lastHomeEdgeEncoderDeg = wrap180(turret.angleAtMotorTicks(leftEdgeTicks));
+        double target = refDeg + 360.0 * Math.round((before - refDeg) / 360.0);
+        lastHomeCorrectionDeg = turret.setAngleAtMotorTicks(refTicks, target);
+
+        homedLeftEdgeDeg = wrap180(turret.angleAtMotorTicks(leftEdgeTicks));
+        homedCenterDeg = twoEdges ? wrap180(turret.angleAtMotorTicks(centerTicks)) : Double.NaN;
+        turret.resetTrim();
+        pushLast5(homeCorrections, lastHomeCorrectionDeg);
+        if (twoEdges) pushLast5(bandWidths, lastBandWidthDeg);
+        homesSinceInit++;
+        homing = Homing.HOMED;
+    }
+
+    /**
+     * Every loop: watch for the turret entering the magnet CLOCKWISE (left edge) while aiming. The edge is the middle of
+     * this loop and the last, and must still read "magnet" next loop. Its error vs the left-edge reference is logged, and
+     * TURRET_PASS_GAIN of it is fixed if it is under TURRET_PASS_MAX_CORRECTION_DEG.
+     */
+    private void trackPass() {
+        int ticks = turretMotor.getCurrentPosition();
+        boolean pressed = magnetDetected();
+        int step = ticks - passPrevTicks;
+        if (step != 0) passLastDir = Integer.signum(step);
+
+        if (passEdgePending) {
+            passEdgePending = false;
+            double ref = leftEdgeRefDeg();
+            if (pressed && !isHoming() && !Double.isNaN(ref)) {
+                double before = turret.angleAtMotorTicks(passEdgeTicks);
+                double error = wrap180(ref - before);
+                pushLast5(passErrors, error);
+                if (Math.abs(error) <= TURRET_PASS_MAX_CORRECTION_DEG) {
+                    turret.shiftAngle(TURRET_PASS_GAIN * error);
+                    passesApplied++;
+                } else {
+                    passesRejected++;
+                }
+            }
+        }
+        boolean entered = pressed && !passPrevPressed && passClearLoops >= 2;
+        boolean slow = Math.abs(step) / TURRET_TICKS_PER_DEGREE <= TURRET_REHOME_MAX_STEP_DEG;
+        if (TURRET_REHOME_ON_PASS && !isHoming() && entered && passLastDir < 0 && slow) {
+            passEdgePending = true;
+            passEdgeTicks = (passPrevTicks + ticks) / 2.0;
+        }
+        passClearLoops = pressed ? 0 : passClearLoops + 1;
+        passPrevPressed = pressed;
+        passPrevTicks = ticks;
+    }
+
+    private static void pushLast5(List<Double> list, double v) {
+        list.add(v);
+        if (list.size() > 5) list.remove(0);
+    }
+
+    private static String fmtList(List<Double> list) {
+        if (list.isEmpty()) return "-";
+        StringBuilder sb = new StringBuilder();
+        for (double v : list) sb.append(String.format("%.2f  ", v));
+        return sb.toString().trim();
     }
 
     /**

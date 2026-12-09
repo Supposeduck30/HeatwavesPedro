@@ -168,8 +168,8 @@ public abstract class BioBuzzSevenSeasAutoBase extends OpMode {
         double target = 0, velocity = shooter.getVelocity(), distance = 0;
         boolean ready = false;
         if (state != State.DONE) {
-            solver.update(pose, vel.vx, vel.vy, vel.omega, feeding);
-            turret.aimAtAngle(solver.getTurretAngleDeg(), solver.getTurretRateDegPerSec());
+            solver.update(pose);
+            turret.aimAtAngle(solver.getTurretAngleDeg());
             distance = solver.getDistance();
             if (flywheelOn) {
                 target = Math.max(MIN_SHOOTER_VELOCITY, alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET);
