@@ -7,7 +7,6 @@ import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
-import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -68,6 +67,7 @@ public abstract class RegressionTestBase extends OpMode {
     private DcMotorEx shooter;
     private DcMotor intake, transfer;
     private Servo blocker, flower;
+    // private BallIndicator ballIndicator; // distance sensor + RGB light
     private BioBuzzTurret turret;
     private ShotSolver solver;
     private TelemetryManager panels;
@@ -119,6 +119,7 @@ public abstract class RegressionTestBase extends OpMode {
         flower.setPosition(FLOWER_REST);
         blockerCache.changed(BLOCKER_BLOCK);
         flowerCache.changed(FLOWER_REST);
+        // ballIndicator = new BallIndicator(hardwareMap);
 
         turret = new BioBuzzTurret(hardwareMap, alliance); // encoder reset here = straight forward
         solver = new ShotSolver(alliance);
@@ -144,7 +145,6 @@ public abstract class RegressionTestBase extends OpMode {
         }
         follower.manual(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x);
         Pose pose = follower.pose();
-        Velocity vel = follower.velocity();
 
         /* ---------- TARGET VELOCITY: dpad up/down = big step, right/left = small step ---------- */
         if (gamepad2.dpad_up && !lUp)       TARGET_VELOCITY += BIG_STEP;
@@ -160,7 +160,7 @@ public abstract class RegressionTestBase extends OpMode {
         if (gamepad2.options) {
             turret.resetEncoder();
         }
-        solver.update(pose, vel.vx, vel.vy, vel.omega, shooting);
+        solver.update(pose);
         turret.aimAtAngle(solver.getTurretAngleDeg());
         double distance = solver.getDistance();
 
@@ -219,6 +219,8 @@ public abstract class RegressionTestBase extends OpMode {
             telemetry.addData("DESMOS D", desmosList(0));
             telemetry.addData("DESMOS V", desmosList(1));
         }
+        // ballIndicator.update();
+        // ballIndicator.addTelemetry(telemetry);
         telemetry.update();
 
         panels.addData("Target", TARGET_VELOCITY);

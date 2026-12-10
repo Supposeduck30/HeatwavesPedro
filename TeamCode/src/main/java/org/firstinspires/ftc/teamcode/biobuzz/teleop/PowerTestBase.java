@@ -5,7 +5,6 @@ import static org.firstinspires.ftc.teamcode.biobuzz.teleop.BioBuzzConfig.*;
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
-import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -43,6 +42,7 @@ public abstract class PowerTestBase extends OpMode {
     private DcMotorEx shooter;
     private DcMotor intake, transfer;
     private Servo blocker, flower;
+    // private BallIndicator ballIndicator; // distance sensor + RGB light
     private BioBuzzTurret turret;
     private ShotSolver solver;
 
@@ -88,6 +88,7 @@ public abstract class PowerTestBase extends OpMode {
         flower.setPosition(FLOWER_REST);
         blockerCache.changed(BLOCKER_BLOCK);
         flowerCache.changed(FLOWER_REST);
+        // ballIndicator = new BallIndicator(hardwareMap);
 
         turret = new BioBuzzTurret(hardwareMap, alliance); // encoder reset here = straight forward
         solver = new ShotSolver(alliance);
@@ -111,7 +112,6 @@ public abstract class PowerTestBase extends OpMode {
         if (gamepad1.triangle) follower.setPose(alliance.resetPose);
         follower.manual(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x);
         Pose pose = follower.pose();
-        Velocity vel = follower.velocity();
 
         /* ---------- TURRET: the teleop's tracking ---------- */
         boolean shooting = gamepad2.right_trigger > 0.1;
@@ -120,7 +120,7 @@ public abstract class PowerTestBase extends OpMode {
         lLeft = gamepad2.dpad_left;
         lRight = gamepad2.dpad_right;
         if (gamepad2.options) turret.resetEncoder();
-        solver.update(pose, vel.vx, vel.vy, vel.omega, shooting);
+        solver.update(pose);
         turret.aimAtAngle(solver.getTurretAngleDeg());
 
         /* ---------- SHOOTER: raw power, square toggles ---------- */
@@ -163,6 +163,8 @@ public abstract class PowerTestBase extends OpMode {
         telemetry.addData("Turret error (deg)", "%.1f", turret.getError());
         telemetry.addData("Turret trim (deg)", "%.1f", turret.getTrim());
         telemetry.addData("Shooting", shooting ? "YES" : "no");
+        // ballIndicator.update();
+        // ballIndicator.addTelemetry(telemetry);
         telemetry.update();
     }
 

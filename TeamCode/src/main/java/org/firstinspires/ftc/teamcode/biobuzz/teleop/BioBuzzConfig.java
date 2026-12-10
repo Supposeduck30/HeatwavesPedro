@@ -191,47 +191,8 @@ public final class BioBuzzConfig {
     /** ...at this rate (deg/s) for as long as the button stays held. */
     public static final double TURRET_TRIM_HOLD_RATE_DEG_PER_SEC = 30.0;
 
-    // ================= OLD PREDICTIVE AIMING =================
-    // Only BioBuzzTurret.aimAtGoal(pose, velX, velY) uses these (Turret Drive Test). The teleop uses ShotSolver below.
-    public static final double PROJECTILE_SPEED_IN_PER_SEC = 193.75; // Decode value
-    public static final double SYSTEM_DELAY_SECONDS        = 0.0;
-    public static final double MIN_SPEED_FOR_PREDICTION    = 2.0;    // in/s
-
-    // ================= SHOOT ON THE MOVE (teleop, ShotSolver) =================
-    /**
-     * true = lead the shot for the robot's motion: turret aims at a virtual goal (goal - velocity x flight time) and the
-     * flywheel uses the distance to it. Also turns on the goal hysteresis / latch and the shot gate below.
-     * false = the same aim point and distance as before (the turret speed-ups and feedforward stay on either way).
-     */
-    public static final boolean SHOOT_ON_MOVE = false; // 2026-12-04 off by default for the turret drift test (was true)
-    /**
-     * Flight time (s) = SOTM_TOF_SCALE * (SOTM_TOF_INTERCEPT_SEC + SOTM_TOF_SEC_PER_INCH * distance).
-     * PLACEHOLDER = Decode's 193.75 in/s. MEASURE IT: 240 fps slow-mo from the side, count frames from the ball leaving
-     * the wheel to it crossing the goal, at 4-6 distances (distance = the "Distance" telemetry), fit a line. TUNE
-     */
-    public static final double SOTM_TOF_INTERCEPT_SEC = 0.0;
-    public static final double SOTM_TOF_SEC_PER_INCH  = 1.0 / 193.75;
-    /** Quick field knob: multiplies the flight time. Shots land BEHIND the way you're driving = raise, AHEAD = lower. */
-    public static final double SOTM_TOF_SCALE = 1.0;
-    /** Delay from reading the pose to the ball leaving (s): the robot is this far ahead when it fires. TUNE 0.05-0.12 */
-    public static final double SOTM_LATENCY_SEC = 0.08;
-    /** Velocity smoothing: weight of the newest Pinpoint reading (1 = no smoothing, lower = smoother but laggier). */
-    public static final double SOTM_VEL_SMOOTHING = 0.5;
-    /** The robot must cross a goal-zone line (y split, x limits) by this much before the aim point switches (inches). */
-    public static final double SOTM_GOAL_HYSTERESIS_IN = 3.0;
-    /** true = while the shoot trigger is held the aim point zone is frozen, so a volley never switches goals. */
-    public static final boolean SOTM_LATCH_GOAL_WHILE_SHOOTING = true;
-    /** Drive speed multiplier while the shoot trigger is held (1 = no limit). Lower it if moving shots are wild. */
-    public static final double SOTM_DRIVE_SCALE_WHILE_SHOOTING = 1.0;
-
-    // ---- Shot gate (only with SHOOT_ON_MOVE): the trigger only opens the blocker when the shot will be good ----
-    public static final boolean SHOT_GATE_ENABLED = true;
-    /** Opens when the turret is within this of its target (deg)... */
-    public static final double SHOT_GATE_TURRET_OPEN_DEG = 2.5;
-    /** ...and the flywheel is within this of its target (ticks/s). */
-    public static final double SHOT_GATE_VELOCITY_TOL = 100;
-    /** Once open it only closes again if the turret gets this far off (deg) or the trigger is let go. */
-    public static final double SHOT_GATE_TURRET_CLOSE_DEG = 5.0;
+    /** Autos (LM3 2 Tip, Seven Seas): the turret counts as aimed when its error is within this (deg). */
+    public static final double TURRET_AIMED_TOLERANCE_DEG = 2.5;
 
     // ================= SHOOTER =================
     // velocity (ticks/s) = A*d^2 + B*d + C per alliance, see BioBuzzAlliance. Re-run your regression. TUNE
@@ -294,4 +255,22 @@ public final class BioBuzzConfig {
     // ================= TRANSFER =================
     public static final double TRANSFER_IN_POWER      = 1.0;  // TUNE
     public static final double TRANSFER_REVERSE_POWER = -0.9; // TUNE
+
+    // ================= DISTANCE SENSOR + RGB LIGHT (BallIndicator, all teleops) =================
+    public static final String DISTANCE_SENSOR = "distance";
+    /** goBILDA RGB Indicator Light, configured as a Servo. */
+    public static final String RGB_LIGHT = "RGB";
+    /** Closer than this (cm) = "something in front". Telemetry shows the live reading. */
+    public static final double DISTANCE_DETECT_CM = 10.0; // TUNE
+    /** Must stay detected this long before the light goes green. */
+    public static final double DISTANCE_HOLD_SEC = 0.5;
+    /** Pause between distance sensor reads (ms), on its own background thread (never in the main loop). */
+    public static final double DISTANCE_READ_INTERVAL_MS = 50;
+    /** Light servo positions, from goBILDA Product Insight #4: 0.0 off, 0.277 red, 0.333 orange, 0.388 yellow,
+     *  0.444 sage, 0.500 green, 0.555 azure, 0.611 blue, 0.666 indigo, 0.722 violet, 1.0 white. */
+    public static final double RGB_GREEN = 0.5;
+    public static final double RGB_OFF   = 0.0;
+    /** Color when nothing is detected. Red (0.30, a bit above the 0.277 edge so it can never round down to off).
+     *  Set to RGB_OFF to have the light off instead. */
+    public static final double RGB_IDLE  = 0.30;
 }

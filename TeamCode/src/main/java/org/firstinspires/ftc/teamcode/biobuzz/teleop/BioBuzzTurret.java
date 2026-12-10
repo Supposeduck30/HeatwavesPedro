@@ -397,32 +397,19 @@ public class BioBuzzTurret {
         return frontRelative + TURRET_FRONT_ANGLE_DEG + trimDeg;
     }
 
-    /**
-     * Same as {@link #calculateTargetAngle} but aims from where the robot will be when the ball
-     * lands, so the shot leads a moving robot. Velocity is in field frame, inches per second.
-     */
-    public double calculateTargetAngleWithPrediction(Pose robot, double velX, double velY) {
-        if (Math.hypot(velX, velY) < MIN_SPEED_FOR_PREDICTION) {
-            return calculateTargetAngle(robot);
-        }
-        double lead = getDistanceToGoal(robot) / PROJECTILE_SPEED_IN_PER_SEC + SYSTEM_DELAY_SECONDS;
-        Pose predicted = new Pose(robot.x() + velX * lead, robot.y() + velY * lead, robot.heading());
-        return calculateTargetAngle(predicted);
-    }
-
     // ================= CONTROL =================
     /**
      * Call every loop. Checks the magnet first (re-homes on a clockwise pass), then either runs start / button
      * homing if it's active, or aims at the goal.
      */
-    public void aimAtGoal(Pose robot, double velX, double velY) {
+    public void aimAtGoal(Pose robot) {
 //        boolean rehomed = senseLimit();
 //        if (isHoming()) {
 //            runHoming(rehomed);
 //            return;
 //        }
 
-        double desired = calculateTargetAngleWithPrediction(robot, velX, velY);
+        double desired = calculateTargetAngle(robot);
         double current = getAngle();
 
         // Unwrap the desired angle to the nearest equivalent of where the turret already is.

@@ -193,7 +193,7 @@ public abstract class BioBuzz3TipAutoBase extends OpMode {
         if (state != State.DONE) {
             turret.setSecondaryGoal(alliance.useSecondaryGoalAt(pose.y()));
             turret.applyXZoneGoal(pose.x(), pose.y());
-            turret.aimAtGoal(pose, 0, 0);
+            turret.aimAtGoal(pose);
             distance = turret.getDistanceToGoal(pose);
             target = Math.max(MIN_SHOOTER_VELOCITY,
                     alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET); // floor only, no top cap

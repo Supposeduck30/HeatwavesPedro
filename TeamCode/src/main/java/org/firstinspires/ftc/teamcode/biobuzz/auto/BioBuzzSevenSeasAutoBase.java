@@ -168,7 +168,7 @@ public abstract class BioBuzzSevenSeasAutoBase extends OpMode {
         double target = 0, velocity = shooter.getVelocity(), distance = 0;
         boolean ready = false;
         if (state != State.DONE) {
-            solver.update(pose, vel.vx, vel.vy, vel.omega, feeding);
+            solver.update(pose);
             turret.aimAtAngle(solver.getTurretAngleDeg());
             distance = solver.getDistance();
             if (flywheelOn) {
@@ -176,7 +176,7 @@ public abstract class BioBuzzSevenSeasAutoBase extends OpMode {
             }
             writeShooter(target);
             boolean flywheelReady = flywheelOn && Math.abs(target - velocity) <= SHOOTER_READY_TOLERANCE;
-            boolean aimed = Math.abs(turret.getError()) <= SHOT_GATE_TURRET_OPEN_DEG;
+            boolean aimed = Math.abs(turret.getError()) <= TURRET_AIMED_TOLERANCE_DEG;
             ready = flywheelReady && aimed;
         }
 

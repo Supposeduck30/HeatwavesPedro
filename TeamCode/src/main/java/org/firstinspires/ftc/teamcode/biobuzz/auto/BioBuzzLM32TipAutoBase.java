@@ -50,12 +50,11 @@ import java.util.Map;
  *
  * Shooting: the robot holds the path's end point, waits until it has stopped (STOPPED_SPEED_IN_PER_SEC, or
  * SETTLE_TIMEOUT_SEC), then waits for flywheel within SHOOTER_READY_TOLERANCE + turret error within
- * SHOT_GATE_TURRET_OPEN_DEG (the teleop's shot gate) for SHOT_READY_HOLD_SEC (or SHOT_SPINUP_TIMEOUT_SEC), then opens
+ * TURRET_AIMED_TOLERANCE_DEG for SHOT_READY_HOLD_SEC (or SHOT_SPINUP_TIMEOUT_SEC), then opens
  * the blocker and feeds. Point the turret straight forward before init.
  *
- * TURRET + FLYWHEEL = EXACTLY THE TELEOP (BioBuzzTeleOpV2Base): every loop {@link ShotSolver}.update(pose, Pinpoint
- * velocity, feeding) picks the goal (y split + x zones, latched while feeding) and the turret runs
- * aimAtAngle(solver angle, solver rate) (KS/KV/KP/KD + the rate feedforward so it stays on target while driving);
+ * TURRET + FLYWHEEL = EXACTLY THE TELEOP (BioBuzzTeleOpV2Base): every loop {@link ShotSolver}.update(pose) picks
+ * the goal (y split + x zones) and the turret runs aimAtAngle(solver angle) (plain PD);
  * flywheel = regression of solver.getDistance(), floor MIN_SHOOTER_VELOCITY.
  * LOOP TIME = THE TELEOP's: MANUAL bulk caching (one bulk read per hub per loop, cleared first thing in loop()), and
  * every motor / servo write goes through a {@link WriteCache} (only sent when the value changes). stop() puts the hubs
@@ -130,7 +129,7 @@ public abstract class BioBuzzLM32TipAutoBase extends OpMode {
     private static final double SHOT_READY_HOLD_SEC = 0.3;
     /** After stopping: feed anyway if not ready after this long. */
     private static final double SHOT_SPINUP_TIMEOUT_SEC = 2.0;
-    // Turret "aimed" = |turret error| <= SHOT_GATE_TURRET_OPEN_DEG (BioBuzzConfig), same as the teleop's shot gate.
+    // Turret "aimed" = |turret error| <= TURRET_AIMED_TOLERANCE_DEG (BioBuzzConfig).
 
     /** Stuck = this long without getting at least STALL_PROGRESS_IN closer to the path's end point: then the path is
      *  ended right there and the auto moves on to the next step (user: 2 s). */
@@ -253,12 +252,11 @@ public abstract class BioBuzzLM32TipAutoBase extends OpMode {
         double speed = Math.hypot(vel.vx, vel.vy);
         boolean stopped = speed <= STOPPED_SPEED_IN_PER_SEC && Math.abs(vel.omega) <= STOPPED_TURN_RAD_PER_SEC;
 
-        // Turret + flywheel: EXACTLY the teleop's code path, every loop until the end. "feeding" plays the role of
-        // the teleop's trigger (the goal zone is latched during a volley).
+        // Turret + flywheel: EXACTLY the teleop's code path, every loop until the end.
         double target = 0, velocity = shooter.getVelocity(), distance = 0;
         boolean flywheelReady = false, aimed = false;
         if (state != State.DONE) {
-            solver.update(pose, vel.vx, vel.vy, vel.omega, feeding);
+            solver.update(pose);
             turret.aimAtAngle(solver.getTurretAngleDeg());
             distance = solver.getDistance();
             boolean onPath = state != State.PRELOAD_SPINUP && state != State.PRELOAD_SHOOT;
@@ -267,7 +265,7 @@ public abstract class BioBuzzLM32TipAutoBase extends OpMode {
                     alliance.shooterVelocity(distance) + PIDF_VELOCITY_OFFSET) + boost; // floor only, no top cap
             writeShooter(target);
             flywheelReady = Math.abs(target - velocity) <= SHOOTER_READY_TOLERANCE;
-            aimed = Math.abs(turret.getError()) <= SHOT_GATE_TURRET_OPEN_DEG;
+            aimed = Math.abs(turret.getError()) <= TURRET_AIMED_TOLERANCE_DEG;
         }
         boolean ready = flywheelReady && aimed;
 

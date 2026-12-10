@@ -25,6 +25,8 @@ public class ScrimmageTeleop extends OpMode {
     private Follower follower;
 
     private Servo blocker;
+
+    // private BallIndicator ballIndicator; // distance sensor + RGB light
     private DcMotorEx shooter;
     private DcMotor intake, transfer;
 
@@ -56,6 +58,7 @@ public class ScrimmageTeleop extends OpMode {
         // Start closed
         blocker.setPosition(KICKER_BLOCK);
         flower.setPosition(FLOWER_REST);
+        // ballIndicator = new BallIndicator(hardwareMap);
 
         transfer.setDirection(DcMotor.Direction.REVERSE);
     }
@@ -106,6 +109,8 @@ public class ScrimmageTeleop extends OpMode {
         telemetry.addData("Robot X", follower.pose().x());
         telemetry.addData("Robot Y", follower.pose().y());
         telemetry.addData("Robot Heading", Math.toDegrees(follower.pose().heading()));
+        // ballIndicator.update();
+        // ballIndicator.addTelemetry(telemetry);
         telemetry.update();
     }
 

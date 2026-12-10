@@ -182,7 +182,7 @@ public class BioBuzzAutoSolo2Red extends OpMode {
         // Turret: keep tracking the Red goal the whole auto.
         if (pathsOk && state != State.DONE) {
             turret.setSecondaryGoal(ALLIANCE.useSecondaryGoalAt(pose.y()));
-            turret.aimAtGoal(pose, 0, 0);
+            turret.aimAtGoal(pose);
         }
 
         double target = SHOOTER_FIXED_VELOCITY + PIDF_VELOCITY_OFFSET;

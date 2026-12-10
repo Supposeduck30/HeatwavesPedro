@@ -61,10 +61,8 @@ import java.util.List;
  * Shooter uses the hub velocity PIDF (SHOOTER_P / I / D / F). The target comes from the distance-to-goal regression
  * (velA / velB / velC in {@link BioBuzzAlliance}), never below MIN_SHOOTER_VELOCITY (no top cap). Tunables: {@link BioBuzzConfig}.
  *
- * SHOOT ON THE MOVE ({@link ShotSolver}, Panels ShotSolver.SOTM_ON, starts at BioBuzzConfig SHOOT_ON_MOVE): the turret aims at a virtual goal shifted back by
- * (robot velocity x flight time) and the flywheel uses the distance to it. The goal zone is frozen while the trigger is
- * held, and the trigger only opens the blocker once the turret is on target and the flywheel is at speed (shot gate;
- * gamepad2 triangle still forces it open).
+ * Aiming: {@link ShotSolver} points the turret straight at the zone's goal point. No shoot on the move (removed
+ * 2026-12-09, to be redone).
  */
 public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
@@ -134,6 +132,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     private DcMotorEx shooter;
     private DcMotor intake, transfer;
     private Servo blocker, flower;
+    // private BallIndicator ballIndicator; // distance sensor + RGB light
 
     private boolean flowerActive = false;
     private boolean lastGamepad1Cross = false;
@@ -156,7 +155,6 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
     private BioBuzzTurret turret;
     private ShotSolver solver;
-    private boolean gateOpen = false; // shot gate state while the trigger is held
 
     /** true = field-centric driving (stick up = away from the driver, whatever way the robot faces). */
     private final boolean fieldCentric;
@@ -216,6 +214,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         flower.setPosition(FLOWER_REST);
         blockerCache.changed(BLOCKER_BLOCK);
         flowerCache.changed(FLOWER_REST);
+        // ballIndicator = new BallIndicator(hardwareMap);
 
         turret = new BioBuzzTurret(hardwareMap, alliance);
         solver = new ShotSolver(alliance);
@@ -301,9 +300,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         }
 
         boolean shooting = gamepad2.right_trigger > 0.1;
-        double driveScale = ShotSolver.SOTM_ON && shooting ? SOTM_DRIVE_SCALE_WHILE_SHOOTING : 1.0;
-        double driveForward = -gamepad1.left_stick_y * driveScale;
-        double driveStrafe  = -gamepad1.left_stick_x * driveScale;
+        double driveForward = -gamepad1.left_stick_y;
+        double driveStrafe  = -gamepad1.left_stick_x;
         if (fieldCentric) {
             // "Stick up" = the way the driver looks at the field. Rotate the stick from that frame into the robot's
             // frame using the odometry heading (so the robot must start in its start pose, or come from auto).
@@ -316,19 +314,17 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             driveForward = f;
             driveStrafe = s;
         }
-        follower.manual(driveForward, driveStrafe, -gamepad1.right_stick_x * driveScale);
+        follower.manual(driveForward, driveStrafe, -gamepad1.right_stick_x);
 
         long nowNanos = System.nanoTime();
         Pose pose = follower.pose();
 
-        // Goal + shot solution. Velocity straight from the Pinpoint (field frame, in/s, omega rad/s).
-        // Goal: automatic by the robot's y when the alliance has a split, else gamepad2 options toggles it.
+        // Goal + aim. Goal: automatic by the robot's y when the alliance has a split, else gamepad2 options toggles it.
         if (Double.isNaN(alliance.autoGoalSplitY) && gamepad2.options && !lastGamepad2Options) {
             solver.toggleManualGoal();
         }
         lastGamepad2Options = gamepad2.options;
-        Velocity vel = follower.velocity();
-        solver.update(pose, vel.vx, vel.vy, vel.omega, shooting);
+        solver.update(pose);
 
         // Turret: auto-aim at the goal (A/B picked by the robot's side of the halfway mark). dpad left/right = trim
         // Drift correction (left = CCW, right = CW):
@@ -379,12 +375,11 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             if (turretLocked) {
                 turret.hold();
             } else {
-                // Aim point from ShotSolver (lead only if ShotSolver.SOTM_ON)
                 turret.aimAtAngle(solver.getTurretAngleDeg()); // plain PD (teammate tuning)
             }
         }
 
-        // Shooter: the flywheel always runs at the PIDF target. Distance = to the virtual goal when shooting on the move.
+        // Shooter: the flywheel always runs at the PIDF target (distance = turret pivot -> goal point).
         double velocity = shooter.getVelocity();
         double distance = solver.getDistance();
         double shooterTarget = Math.max(MIN_SHOOTER_VELOCITY,
@@ -392,20 +387,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         if (shooterCache.changed(shooterTarget)) shooter.setVelocity(shooterTarget);
 
         // Right trigger (hold) = shoot: open the blocker and feed at the shooter feed power (same as Shooter Graph Test).
-        // Shot gate (ShotSolver.SOTM_ON + SHOT_GATE_ENABLED): opens once the turret is on target and the flywheel is at
-        // speed, then stays open unless the turret drifts past SHOT_GATE_TURRET_CLOSE_DEG. Turret check skipped while
-        // locked / homing (aim is manual then).
-        double turretErr = Math.abs(turret.getError());
-        boolean turretAuto = !turretLocked && !isHoming();
-        if (!shooting || !ShotSolver.SOTM_ON || !SHOT_GATE_ENABLED) {
-            gateOpen = shooting;
-        } else if (gateOpen) {
-            gateOpen = !turretAuto || turretErr <= SHOT_GATE_TURRET_CLOSE_DEG;
-        } else {
-            gateOpen = (!turretAuto || turretErr <= SHOT_GATE_TURRET_OPEN_DEG)
-                    && Math.abs(shooterTarget - velocity) <= SHOT_GATE_VELOCITY_TOL;
-        }
-        double blockerPos = gateOpen || gamepad2.triangle ? BLOCKER_OPEN : BLOCKER_BLOCK;
+        boolean blockerOpen = shooting || gamepad2.triangle;
+        double blockerPos = blockerOpen ? BLOCKER_OPEN : BLOCKER_BLOCK;
         if (blockerCache.changed(blockerPos)) blocker.setPosition(blockerPos);
 
         // Flower: gamepad1 cross toggles
@@ -482,26 +465,24 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         }
         telemetry.addData("Turret angle / target", "%.1f / %.1f", turret.getAngle(), turret.getTargetAngle());
         telemetry.addData("Turret error (deg)", "%.1f", turret.getError());
-        telemetry.addData("Turret POINTING vs goal (deg)", "%.1f  (trim %.1f; ~0 when still / SOTM off)",
+        telemetry.addData("Turret POINTING vs goal (deg)", "%.1f  (trim %.1f; ~0 when aimed)",
                 ShotSolver.pointingErrorDeg(pose, turret.getAngle() - turret.getTrim(), solver.getGoalX(), solver.getGoalY()),
                 turret.getTrim());
         telemetry.addData("Turret ticks", turret.getRawTicks());
         telemetry.addData("Turret trim (deg)", "%.1f", turret.getTrim());
         telemetry.addData("Goal", "%s (%.2f, %.2f)", solver.zoneName(), solver.getGoalX(), solver.getGoalY());
-        telemetry.addData("Shoot on move", ShotSolver.SOTM_ON
-                ? String.format("ON  lead %.1f in, flight %.2f s, aim (%.1f, %.1f)", solver.getLeadInches(),
-                        solver.getFlightTime(), solver.getAimX(), solver.getAimY())
-                : "off");
-        telemetry.addData("Robot vel x / y / turn", "%.1f / %.1f in/s, %.0f deg/s", solver.getVx(), solver.getVy(),
-                Math.toDegrees(solver.getOmega()));
+        Velocity vel = follower.velocity();
+        telemetry.addData("Robot vel x / y / turn", "%.1f / %.1f in/s, %.0f deg/s", vel.vx, vel.vy,
+                Math.toDegrees(vel.omega));
         telemetry.addData("Distance (in)", "%.1f (real %.1f)", distance,
                 Math.hypot(solver.getGoalX() - pose.x(), solver.getGoalY() - pose.y()));
         telemetry.addData("X / Y (in)", "%.2f / %.2f", pose.x(), pose.y());
         telemetry.addData("Heading (deg)", "%.2f", Math.toDegrees(pose.heading()));
         telemetry.addData("Shooter target / actual", "%.0f / %.0f", shooterTarget, velocity);
-        telemetry.addData("Blocker", gateOpen || gamepad2.triangle ? "OPEN"
-                : shooting ? "WAITING (gate: turret / flywheel not ready)" : "BLOCKING");
+        telemetry.addData("Blocker", blockerOpen ? "OPEN" : "BLOCKING");
         telemetry.addData("Shooting", shooting ? "YES" : "no");
+        // ballIndicator.update();
+        // ballIndicator.addTelemetry(telemetry);
         telemetry.update();
     }
 
