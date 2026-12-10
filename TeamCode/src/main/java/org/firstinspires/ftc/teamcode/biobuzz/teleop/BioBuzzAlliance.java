@@ -36,7 +36,13 @@ public enum BioBuzzAlliance {
     //   BLUE's y <= 70 points = those rotated 180 deg (x -> 144 - x, y -> 144 - y); Red x > 83.3 -> Blue x < 60.7,
     //   Red x < 34.3 -> Blue x > 109.7. BLUE's y > 70 points are unchanged (= RED's y <= 70 points rotated).
     //   Before: every y > 70 / BLUE y <= 70 point was its partner reflected across y = 70 (y -> 140 - y).
-    BLUE(  144 - 57.7, 144 - 51.9,    144 - 57.73, 144 - 94.3,    86.7161, 133.9505, 270,     38.8, 31.5, 0,     0.0679384, 0.533787, 1984.46931,   0.0,
+    // 2026-12-08: RED y <= 70 points re-measured (middle 57.7, 51.68 / x < 35: 63.31, 51.68 / x > 82.76: 52.47, 51.87),
+    //   x bounds 35 / 82.76, and every y > 70 point = its y <= 70 partner flipped across y = 70 (y -> 140 - y, same x).
+    //   BLUE = all of those rotated 180 deg (x -> 144 - x, y -> 144 - y): x bounds 144 - 82.76 = 61.24 / 144 - 35 = 109.
+    //   Before 2026-12-08: RED primary 57.7, 51.9 / secondary 57.73, 94.3, x < 34.3: 59.5, 51.5 / 63.34, 93.34,
+    //   x > 83.3: 56.47, 52.15 / 51.93, 93.14 (BLUE = rotated).
+    // 2026-12-09: RED secondary (y > 70) points x + 5 (middle 62.7, x < 35: 68.31, x > 82.76: 57.47). BLUE NOT changed.
+    BLUE(  144 - 57.7, 144 - 51.68,    144 - 57.7, 144 - (140 - 51.68),    86.7161, 133.9505, 270,     38.8, 31.5, 0,     0.0679384, 0.533787, 1984.46931,   0.0,
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(60.35, 7, Math.toRadians(90)),  new Pose(60.35, 137, Math.toRadians(270)),
@@ -45,9 +51,9 @@ public enum BioBuzzAlliance {
             // Below y = 70 comes from RED's above-70 point, above y = 70 from RED's below-70 point.
             // Red x > 83.3 -> Blue x < 60.7, Red x < 34.3 -> Blue x > 109.7.
             //    limit        below y=70 goal (x, y)        above y=70 goal (x, y)
-            144 - 83.3,   144 - 51.93, 144 - 93.14,   144 - 56.47, 144 - 52.15,
-            144 - 34.3,   144 - 63.34, 144 - 93.34,   144 - 59.5,  144 - 51.5),
-    RED( 57.7, 51.9,   57.73, 94.3,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   0.0679384, 0.533787, 1984.46931,   0.0,
+            144 - 82.76,  144 - 52.47, 144 - (140 - 51.87),   144 - 52.47, 144 - 51.87,
+            144 - 35.0,   144 - 63.31, 144 - (140 - 51.68),   144 - 63.31, 144 - 51.68),
+    RED( 57.7, 51.68,   57.7 + 5, 140 - 51.68,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   0.0679384, 0.533787, 1984.46931,   0.0,
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(144 - 60.35, 144 - 7, Math.toRadians(270)),  new Pose(144 - 60.35, 144 - 137, Math.toRadians(90)),
@@ -56,8 +62,8 @@ public enum BioBuzzAlliance {
             // (measured 62.5 / 53.47, then 62.5 - 3 and 53.47 + 3, 2026-12-04)
             // Above y = 70: MEASURED 2026-12-04 (later): x < 34.3 -> (63.34, 93.34), x > 83.3 -> (51.93, 93.14).
             //    limit   below y=70 goal (x, y)   above y=70 goal (x, y)
-            34.3,         59.5,  51.5,             63.34, 93.34,
-            83.3,         56.47, 52.15,            51.93, 93.14);
+            35.0,         63.31, 51.68,            63.31 + 5, 140 - 51.68,
+            82.76,        52.47, 51.87,            52.47 + 5, 140 - 51.87);
     public final double primaryGoalX, primaryGoalY;
     public final double secondaryGoalX, secondaryGoalY;
     public final Pose startPose;

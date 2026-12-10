@@ -120,11 +120,11 @@ public final class BioBuzzConfig {
     /** Teleop homing first drives (by encoder, shortest way) to this far counter-clockwise of the magnet edge... */
     public static final double TURRET_HOME_STAGE_DEG = 12.0;
     /** ...at up to this power... */
-    public static final double TURRET_HOME_STAGE_POWER = 0.5; // 2026-12-04 slower (was 0.8)
+    public static final double TURRET_HOME_STAGE_POWER = 0.4; // 2026-12-08 slower (teammate 0.5, before 0.8)
     /** ...and starts the clockwise seek once within this many degrees of it. */
     public static final double TURRET_HOME_STAGE_TOLERANCE_DEG = 5.0;
     /** Staging that hasn't settled after this long (stuck / bouncing) starts the seek from wherever it is. */
-    public static final long TURRET_HOME_STAGE_MAX_MS = 1200;
+    public static final long TURRET_HOME_STAGE_MAX_MS = 3000; // 2026-12-08 slower staging needs longer (teammate 1200)
     /** Seeking this far past the expected edge with no magnet = the angle is off, so sweep clockwise until found. */
     public static final double TURRET_HOME_MISS_DEG = 15.0;
     /** Starting power of the fast clockwise sweeps (the speed loop adjusts it from there). */
@@ -136,9 +136,9 @@ public final class BioBuzzConfig {
      */
     public static final double TURRET_HOME_SEEK_STEP_DEG = 2.0;
     /** Fast sweeps never go faster than this, even with very quick loops (deg/s). */
-    public static final double TURRET_HOME_SEEK_MAX_SPEED_DEG_PER_SEC = 300.0; // 2026-12-04 slower (was 600)
+    public static final double TURRET_HOME_SEEK_MAX_SPEED_DEG_PER_SEC = 150.0; // 2026-12-08 slower (teammate 300, before 600)
     /** Slow creep speed onto the exact edge (deg/s). Lower if "Last home correction" jumps around. TUNE */
-    public static final double TURRET_HOME_CREEP_SPEED_DEG_PER_SEC = 20.0; // 2026-12-04 slower (was 30, before 40)
+    public static final double TURRET_HOME_CREEP_SPEED_DEG_PER_SEC = 12.0; // 2026-12-08 slower (teammate 20, before 30, 40)
     /** Friction power used by homing (measured: what keeps the turret turning). */
     public static final double TURRET_HOME_KS = 0.34;
     /** Creep power = TURRET_HOME_KS + this x (creep speed - actual speed). TUNE */
@@ -148,7 +148,7 @@ public final class BioBuzzConfig {
     /** Clockwise seeks start slowing to the creep this many degrees before where the edge should be. */
     public static final double TURRET_HOME_SLOW_ZONE_DEG = 12.0; // 2026-12-04 = TURRET_HOME_STAGE_DEG: creep the whole way in (was 6, too short to slow down)
     /** Counter-clockwise back-off starting power (raised automatically if the turret is stuck). */
-    public static final double TURRET_HOME_BACKOFF_POWER = 0.4; // 2026-12-04 slower (was 0.45; keep above TURRET_KS 0.34)
+    public static final double TURRET_HOME_BACKOFF_POWER = 0.37; // 2026-12-08 slower (teammate 0.4, before 0.45; keep above TURRET_HOME_KS 0.34)
     /** How far past the magnet to back off (CCW) before seeking clockwise. */
     public static final double TURRET_HOME_BACKOFF_DEG = 8.0;
     /** Homing treats the turret as stuck (friction / cable drag) while it turns slower than this (deg/s). */
@@ -168,7 +168,8 @@ public final class BioBuzzConfig {
      */
     public static final double TURRET_POWER_SIGN = -1.0;
     // Softened 2026-11-20 (was KP 0.065, KD 0.004, max 1.0, min 0.08, deadband 0.10, which buzzed: one encoder tick is ~0.64 deg).
-    // Plain PD aiming (the 2026-12-02 values).
+    // 2026-12-08: teammate's turret tuning (pulled 53fd112): plain PD aiming, the 2026-12-02 values.
+    // (Before: KS/KV feedforward aiming, KP 0.035, KD 0.0025, KS 0.34, KV 0.00057, max 1.0: see snapshot 2026-12-08.)
     public static final double TURRET_KP        = 0.04; // TUNE
     public static final double TURRET_KD        = 0.001; // TUNE (higher = less overshoot)
     public static final double TURRET_MAX_POWER = 0.8;
@@ -190,14 +191,47 @@ public final class BioBuzzConfig {
     /** ...at this rate (deg/s) for as long as the button stays held. */
     public static final double TURRET_TRIM_HOLD_RATE_DEG_PER_SEC = 30.0;
 
-    // ================= PREDICTIVE AIMING (BioBuzzTurret.aimAtGoal) =================
+    // ================= OLD PREDICTIVE AIMING =================
+    // Only BioBuzzTurret.aimAtGoal(pose, velX, velY) uses these (Turret Drive Test). The teleop uses ShotSolver below.
     public static final double PROJECTILE_SPEED_IN_PER_SEC = 193.75; // Decode value
     public static final double SYSTEM_DELAY_SECONDS        = 0.0;
     public static final double MIN_SPEED_FOR_PREDICTION    = 2.0;    // in/s
 
-    // ================= SHOT READY (autos) =================
-    /** Autos count the turret as aimed when it is within this of its target (deg). */
+    // ================= SHOOT ON THE MOVE (teleop, ShotSolver) =================
+    /**
+     * true = lead the shot for the robot's motion: turret aims at a virtual goal (goal - velocity x flight time) and the
+     * flywheel uses the distance to it. Also turns on the goal hysteresis / latch and the shot gate below.
+     * false = the same aim point and distance as before (the turret speed-ups and feedforward stay on either way).
+     */
+    public static final boolean SHOOT_ON_MOVE = false; // 2026-12-04 off by default for the turret drift test (was true)
+    /**
+     * Flight time (s) = SOTM_TOF_SCALE * (SOTM_TOF_INTERCEPT_SEC + SOTM_TOF_SEC_PER_INCH * distance).
+     * PLACEHOLDER = Decode's 193.75 in/s. MEASURE IT: 240 fps slow-mo from the side, count frames from the ball leaving
+     * the wheel to it crossing the goal, at 4-6 distances (distance = the "Distance" telemetry), fit a line. TUNE
+     */
+    public static final double SOTM_TOF_INTERCEPT_SEC = 0.0;
+    public static final double SOTM_TOF_SEC_PER_INCH  = 1.0 / 193.75;
+    /** Quick field knob: multiplies the flight time. Shots land BEHIND the way you're driving = raise, AHEAD = lower. */
+    public static final double SOTM_TOF_SCALE = 1.0;
+    /** Delay from reading the pose to the ball leaving (s): the robot is this far ahead when it fires. TUNE 0.05-0.12 */
+    public static final double SOTM_LATENCY_SEC = 0.08;
+    /** Velocity smoothing: weight of the newest Pinpoint reading (1 = no smoothing, lower = smoother but laggier). */
+    public static final double SOTM_VEL_SMOOTHING = 0.5;
+    /** The robot must cross a goal-zone line (y split, x limits) by this much before the aim point switches (inches). */
+    public static final double SOTM_GOAL_HYSTERESIS_IN = 3.0;
+    /** true = while the shoot trigger is held the aim point zone is frozen, so a volley never switches goals. */
+    public static final boolean SOTM_LATCH_GOAL_WHILE_SHOOTING = true;
+    /** Drive speed multiplier while the shoot trigger is held (1 = no limit). Lower it if moving shots are wild. */
+    public static final double SOTM_DRIVE_SCALE_WHILE_SHOOTING = 1.0;
+
+    // ---- Shot gate (only with SHOOT_ON_MOVE): the trigger only opens the blocker when the shot will be good ----
+    public static final boolean SHOT_GATE_ENABLED = true;
+    /** Opens when the turret is within this of its target (deg)... */
     public static final double SHOT_GATE_TURRET_OPEN_DEG = 2.5;
+    /** ...and the flywheel is within this of its target (ticks/s). */
+    public static final double SHOT_GATE_VELOCITY_TOL = 100;
+    /** Once open it only closes again if the turret gets this far off (deg) or the trigger is let go. */
+    public static final double SHOT_GATE_TURRET_CLOSE_DEG = 5.0;
 
     // ================= SHOOTER =================
     // velocity (ticks/s) = A*d^2 + B*d + C per alliance, see BioBuzzAlliance. Re-run your regression. TUNE

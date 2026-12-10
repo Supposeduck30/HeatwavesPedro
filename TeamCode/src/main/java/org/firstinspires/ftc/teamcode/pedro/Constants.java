@@ -32,8 +32,11 @@ public class Constants {
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
         c.name.set("pinpoint");
         c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-        c.xPodOffset.set(0.18);  // measured 2026-12-07 (was 1.8; AutoTune had 2.113)
-        c.yPodOffset.set(5.39);  // measured 2026-12-07 (was 5.48; AutoTune had 4.229)
+        // 2026-12-08: swapped (the 2026-12-07 measurements were entered into the wrong fields: x 0.18 / y 5.39).
+        // xPodOffset = forward pod's distance LEFT (+) / right (-) of the robot's front-back centerline.
+        // yPodOffset = strafe pod's distance FORWARD (+) / back (-) of the robot's left-right centerline.
+        c.xPodOffset.set(5.39);
+        c.yPodOffset.set(0.18);
         c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
         c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.FORWARD);
         c.globalDistanceUnit.set(DistanceUnit.INCH);
