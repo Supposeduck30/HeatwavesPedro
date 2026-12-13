@@ -42,7 +42,9 @@ public enum BioBuzzAlliance {
     //   Before 2026-12-08: RED primary 57.7, 51.9 / secondary 57.73, 94.3, x < 34.3: 59.5, 51.5 / 63.34, 93.34,
     //   x > 83.3: 56.47, 52.15 / 51.93, 93.14 (BLUE = rotated).
     // 2026-12-09: RED secondary (y > 70) points x + 5 (middle 62.7, x < 35: 68.31, x > 82.76: 57.47). BLUE NOT changed.
-    BLUE(  144 - 57.7, 144 - 51.68,    144 - 57.7, 144 - (140 - 51.68),    86.7161, 133.9505, 270,     38.8, 31.5, 0,     0.0679384, 0.533787, 1984.46931,   0.0,
+    // 2026-12-11: BLUE secondary (y <= 70) points x - 5: middle 81.3, x < 61.24: 86.53, x > 109: 75.69 (= RED secondary rotated). RED NOT changed.
+    //   (The 3 Tip v2 auto uses the same points: ShotSolver.AUTO_BLUE_BELOW_SPLIT_X_SHIFT = 0.)
+    BLUE(  144 - 57.7, 144 - 51.68,    144 - 57.7 - 5, 144 - (140 - 51.68),    86.7161, 133.9505, 270,     38.8, 31.5, 0,     0.0679384, 0.533787, 1984.46931,   0.0,
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(60.35, 7, Math.toRadians(90)),  new Pose(60.35, 137, Math.toRadians(270)),
@@ -51,8 +53,8 @@ public enum BioBuzzAlliance {
             // Below y = 70 comes from RED's above-70 point, above y = 70 from RED's below-70 point.
             // Red x > 83.3 -> Blue x < 60.7, Red x < 34.3 -> Blue x > 109.7.
             //    limit        below y=70 goal (x, y)        above y=70 goal (x, y)
-            144 - 82.76,  144 - 52.47, 144 - (140 - 51.87),   144 - 52.47, 144 - 51.87,
-            144 - 35.0,   144 - 63.31, 144 - (140 - 51.68),   144 - 63.31, 144 - 51.68),
+            144 - 82.76,  144 - 52.47 - 5, 144 - (140 - 51.87),   144 - 52.47, 144 - 51.87,
+            144 - 35.0,   144 - 63.31 - 5, 144 - (140 - 51.68),   144 - 63.31, 144 - 51.68),
     RED( 57.7, 51.68,   57.7 + 5, 140 - 51.68,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   0.0679384, 0.533787, 1984.46931,   0.0,
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(7.49, 58.16, Math.toRadians(0)),
