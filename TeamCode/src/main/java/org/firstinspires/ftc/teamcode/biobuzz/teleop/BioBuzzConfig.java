@@ -256,16 +256,22 @@ public final class BioBuzzConfig {
     public static final double TRANSFER_IN_POWER      = 1.0;  // TUNE
     public static final double TRANSFER_REVERSE_POWER = -0.9; // TUNE
 
-    // ================= DISTANCE SENSOR + RGB LIGHT (BallIndicator, all teleops) =================
+    // ================= DISTANCE SENSOR + RGB LIGHT (BallIndicator, BioBuzz teleop) =================
+    // The distance sensor sits where the LAST (4th) ball ends up: something there = the robot is full.
+    // Sensor = goBILDA Laser Distance Sensor (NOT I2C). Plug it into a hub DIGITAL port and configure it there as a
+    // "Digital Device" named DISTANCE_SENSOR; its potentiometer sets how close counts as "ball" (see BallIndicator).
     public static final String DISTANCE_SENSOR = "distance";
     /** goBILDA RGB Indicator Light, configured as a Servo. */
     public static final String RGB_LIGHT = "RGB";
-    /** Closer than this (cm) = "something in front". Telemetry shows the live reading. */
-    public static final double DISTANCE_DETECT_CM = 10.0; // TUNE
-    /** Must stay detected this long before the light goes green. */
+    /**
+     * ANALOG mode only (sensor on an analog port as "Analog Input"): closer than this (cm) = ball. In DIGITAL mode the
+     * sensor's own potentiometer sets the distance and this is not used.
+     */
+    public static final double DISTANCE_DETECT_CM = 5.0; // TUNE (was 10, user 2026-12-10)
+    /** Must stay detected this long before the light starts flashing green. */
     public static final double DISTANCE_HOLD_SEC = 0.5;
-    /** Pause between distance sensor reads (ms), on its own background thread (never in the main loop). */
-    public static final double DISTANCE_READ_INTERVAL_MS = 50;
+    /** "No ball" shorter than this (s) doesn't count as "the ball left" (a ball wobbling at the edge of the beam). */
+    public static final double DISTANCE_DROPOUT_SEC = 0.25;
     /** Light servo positions, from goBILDA Product Insight #4: 0.0 off, 0.277 red, 0.333 orange, 0.388 yellow,
      *  0.444 sage, 0.500 green, 0.555 azure, 0.611 blue, 0.666 indigo, 0.722 violet, 1.0 white. */
     public static final double RGB_GREEN = 0.5;
@@ -273,4 +279,6 @@ public final class BioBuzzConfig {
     /** Color when nothing is detected. Red (0.30, a bit above the 0.277 edge so it can never round down to off).
      *  Set to RGB_OFF to have the light off instead. */
     public static final double RGB_IDLE  = 0.30;
+    /** "Full" (4 balls) flashes green / off this many times a second. 0 = solid green instead. */
+    public static final double RGB_FLASH_HZ = 0; // solid green (user 2026-12-10, was 4 flashes/s)
 }

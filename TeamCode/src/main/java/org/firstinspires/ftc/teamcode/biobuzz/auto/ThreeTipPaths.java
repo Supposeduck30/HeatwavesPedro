@@ -32,12 +32,13 @@ class ThreeTipPaths {
         Pose shootOnMoveToIntakeFlower         = pose(47.0192, 128.7321, 90);
         Pose shootOnMoveToIntakeFlowerControl1 = pose(68.6447, 17.1395, 0);
         Pose shootOnMoveToIntakeFlowerControl2 = pose(64.4005, 114.6767, 0);
-        Pose moveToNextIntakePosition          = pose(11.4316, 129.9283, 90);
+        Pose moveToNextIntakePosition          = pose(28.9755, 69.9866, 180);
         Pose moveToNextIntakePositionControl1  = pose(28.6682, 107.3284, 0);
-        Pose intakeFromRobot                   = pose(11.4721, 97.9023, 270);
+        Pose intakeFromRobot                   = pose(8.5481, 69.9155, 180);
+        Pose point4Start                       = pose(8.5481, 69.9155, 270); // same spot, heading 270 (export)
         Pose point4                            = pose(30.6398, 125.5017, 270);
         Pose point4Control1                    = pose(16.1147, 129.6024, 0);
-        Pose intakeFromGardenShoot             = pose(7.8041, 12.82, 270);
+        Pose intakeFromGardenShoot             = pose(11.3547, 9.8194, 270);
         Pose intakeFromGardenShootControl1     = pose(32.3974, 79.8662, 0);
         Pose intakeFromFlower                  = pose(12.5287, 46.911, 180);
         Pose intakeFromFlowerControl1          = pose(45.6193, 49.2954, 0);
@@ -50,7 +51,7 @@ class ThreeTipPaths {
                 Paths.curve(shootOnMoveToIntakeFlower, moveToNextIntakePositionControl1, moveToNextIntakePosition)
                         .linear(shootOnMoveToIntakeFlower, moveToNextIntakePosition),
                 Paths.line(moveToNextIntakePosition, intakeFromRobot).constant(intakeFromRobot),
-                Paths.curve(intakeFromRobot, point4Control1, point4).linear(intakeFromRobot, point4),
+                Paths.curve(point4Start, point4Control1, point4).linear(point4Start, point4),
                 Paths.curve(point4, intakeFromGardenShootControl1, intakeFromGardenShoot)
                         .constant(intakeFromGardenShoot),
                 Paths.curve(intakeFromGardenShoot, intakeFromFlowerControl1, intakeFromFlower)

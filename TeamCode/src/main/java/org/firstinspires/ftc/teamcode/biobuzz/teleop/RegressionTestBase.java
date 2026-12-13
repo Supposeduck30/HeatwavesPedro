@@ -36,7 +36,8 @@ import org.firstinspires.ftc.teamcode.biobuzz.shooter.ShooterMotor;
  * (distance, velocity). Repeat at different distances. The "DESMOS" lines at the bottom are ready to type in:
  *     D = [ ... ]      V = [ ... ]      then in Desmos:   V ~ a D^2 + b D + c
  *
- * gamepad1: left stick = drive/strafe, right stick = turn, triangle = reset pose, cross = toggle flower
+ * gamepad1: left stick = drive/strafe, right stick = turn, triangle = reset pose, cross = toggle flower,
+ *           circle = turret aim offset RIGHT, square = turret aim offset LEFT (TURRET_TRIM_STEP_DEG per tap)
  * gamepad2: dpad up / down    = velocity + / - BIG_STEP   (default 50)
  *           dpad right / left = velocity + / - SMALL_STEP (default 10)
  *           right trigger (hold) = shoot, right bumper = intake + transfer, left bumper = intake only,
@@ -79,7 +80,7 @@ public abstract class RegressionTestBase extends OpMode {
     private final WriteCache blockerCache = new WriteCache(0), flowerCache = new WriteCache(0);
 
     private boolean flowerActive = false;
-    private boolean lastG1Cross, lUp, lDown, lLeft, lRight, lSquare, lShare;
+    private boolean lastG1Cross, lastG1Circle, lastG1Square, lUp, lDown, lLeft, lRight, lSquare, lShare;
     private boolean firstLoop = true;
 
     private final List<double[]> samples = new ArrayList<>(); // {distance, velocity}
@@ -160,6 +161,11 @@ public abstract class RegressionTestBase extends OpMode {
         if (gamepad2.options) {
             turret.resetEncoder();
         }
+        // Aim offset (turret trim, same as the teleop's dpad trim): gamepad1 circle = right (CW), square = left (CCW).
+        if (gamepad1.circle && !lastG1Circle) turret.adjustTrim(-TURRET_TRIM_STEP_DEG, 1.0);
+        if (gamepad1.square && !lastG1Square) turret.adjustTrim(TURRET_TRIM_STEP_DEG, 1.0);
+        lastG1Circle = gamepad1.circle;
+        lastG1Square = gamepad1.square;
         solver.update(pose);
         turret.aimAtAngle(solver.getTurretAngleDeg());
         double distance = solver.getDistance();
@@ -211,6 +217,8 @@ public abstract class RegressionTestBase extends OpMode {
         telemetry.addData("X / Y / heading", "%.1f / %.1f / %.1f deg", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Turret angle / target", "%.1f / %.1f", turret.getAngle(), turret.getTargetAngle());
         telemetry.addData("Turret error (deg)", "%.1f", turret.getError());
+        telemetry.addData("Turret aim offset (deg, + = left)", "%.1f  (gamepad1 circle = right, square = left)",
+                turret.getTrim());
         telemetry.addData("Samples (square = save, share = clear)", samples.size());
         for (int i = 0; i < samples.size(); i++) {
             telemetry.addData("  " + (i + 1), "%.1f in -> %.0f", samples.get(i)[0], samples.get(i)[1]);

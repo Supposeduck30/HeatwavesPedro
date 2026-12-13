@@ -33,9 +33,8 @@ import java.util.List;
  *           circle = RE-HOME the turret on the magnet switch (see HOMING below; circle again = cancel),
  *           options = toggle primary/secondary goal (ignored when the alliance auto-picks by y),
  *           dpad left/right = turret trim (tap = one step, hold = continuous),
- *           dpad up = LOCK toggle: freeze the turret where it is (stops auto-aim); tap again to resume aiming,
  *           dpad down = zero turret (current position = straight forward)
- * The turret auto-aims at the goal every loop (unless locked or homing).
+ * The turret auto-aims at the goal every loop (unless homing).
  *
  * HOMING (gamepad2 circle): goal tracking is paused and the turret runs on raw power. It NEVER gives up: it keeps going
  * until it has found the magnet (gamepad2 circle = stop it by hand).
@@ -132,15 +131,13 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     private DcMotorEx shooter;
     private DcMotor intake, transfer;
     private Servo blocker, flower;
-    // private BallIndicator ballIndicator; // distance sensor + RGB light
+    private BallIndicator ballIndicator; // distance sensor + RGB light (flashes green when 4 balls are in)
 
     private boolean flowerActive = false;
     private boolean lastGamepad1Cross = false;
     private boolean lastGamepad2Circle = false;
     private boolean lastGamepad2DpadLeft = false, lastGamepad2DpadRight = false;
     private long dpadLeftPressNanos = 0, dpadRightPressNanos = 0, lastTrimNanos = 0;
-    private boolean lastGamepad2DpadUp = false;
-    private boolean turretLocked = false;
     private boolean firstLoop = true;
     private long lastLoopNanos = 0;
     private double loopMs = 0, loopMsAvg = 0;
@@ -158,6 +155,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
     /** true = field-centric driving (stick up = away from the driver, whatever way the robot faces). */
     private final boolean fieldCentric;
+    /** Drive stick multiplier (forward, strafe and turn): 1 = full speed, 0.5 = half (the Half Speed teleops). */
+    private final double driveScale;
     /**
      * Field-centric (Emmanuel Bum Red / Blue): the field heading "stick up" drives toward = the way the driver LOOKS
      * at the field (Pedro frame: 0 = +x, 90 = +y). 2026-12-04: Emmanuel stands on the left wall of the Pedro field
@@ -174,8 +173,14 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     }
 
     protected BioBuzzTeleOpV2Base(BioBuzzAlliance alliance, boolean fieldCentric) {
+        this(alliance, fieldCentric, 1.0);
+    }
+
+    /** driveScale multiplies the drive sticks (forward, strafe, turn): 0.5 = the robot drives at half speed. */
+    protected BioBuzzTeleOpV2Base(BioBuzzAlliance alliance, boolean fieldCentric, double driveScale) {
         this.alliance = alliance;
         this.fieldCentric = fieldCentric;
+        this.driveScale = driveScale;
     }
 
     @Override
@@ -214,7 +219,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         flower.setPosition(FLOWER_REST);
         blockerCache.changed(BLOCKER_BLOCK);
         flowerCache.changed(FLOWER_REST);
-        // ballIndicator = new BallIndicator(hardwareMap);
+        ballIndicator = new BallIndicator(hardwareMap);
 
         turret = new BioBuzzTurret(hardwareMap, alliance);
         solver = new ShotSolver(alliance);
@@ -246,6 +251,8 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         lastGamepad1Share = gamepad1.share;
 
         telemetry.addData("Status", "Initialized (" + alliance + ")");
+        ballIndicator.update(); // the light works during init too (before start), not only after start
+        ballIndicator.addTelemetry(telemetry); // shows right away if the sensor / light is missing from the config
         if (savedAutoPose == null) {
             telemetry.addData("Start pose", "DEFAULT start pose (no auto ran since the last teleop)");
         } else {
@@ -314,7 +321,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             driveForward = f;
             driveStrafe = s;
         }
-        follower.manual(driveForward, driveStrafe, -gamepad1.right_stick_x);
+        follower.manual(driveForward * driveScale, driveStrafe * driveScale, -gamepad1.right_stick_x * driveScale);
 
         long nowNanos = System.nanoTime();
         Pose pose = follower.pose();
@@ -349,12 +356,6 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         if (gamepad2.dpad_down) {
             turret.resetEncoder(); // current physical position = straight forward
         }
-        // dpad up = LOCK toggle (worst case): freeze the turret where it is and stop auto-aiming. Tap again to resume.
-        if (gamepad2.dpad_up && !lastGamepad2DpadUp) {
-            turretLocked = !turretLocked;
-            if (turretLocked) turret.lockHere();
-        }
-        lastGamepad2DpadUp = gamepad2.dpad_up;
 
         // Re-home button (gamepad2 circle): start homing, or cancel it if it's already running
         if (gamepad2.circle && !lastGamepad2Circle && magSwitch != null) {
@@ -362,7 +363,6 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
                 rawTurretPower(0);
                 homing = Homing.IDLE;
             } else {
-                turretLocked = false; // homing overrides the lock
                 beginHoming();
             }
         }
@@ -372,11 +372,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         if (magSwitch != null) trackPass();
         // While homing, the turret ignores goal tracking and runs on raw power.
         if (updateHoming()) {
-            if (turretLocked) {
-                turret.hold();
-            } else {
-                turret.aimAtAngle(solver.getTurretAngleDeg()); // plain PD (teammate tuning)
-            }
+            turret.aimAtAngle(solver.getTurretAngleDeg()); // plain PD (teammate tuning)
         }
 
         // Shooter: the flywheel always runs at the PIDF target (distance = turret pivot -> goal point).
@@ -421,11 +417,13 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             loopMsAvg = loopMsAvg == 0 ? loopMs : 0.9 * loopMsAvg + 0.1 * loopMs;
         }
         lastLoopNanos = nowNanos;
+        // Ball light FIRST so its lines are always on screen (the Driver Station cuts off the bottom ones).
+        ballIndicator.update();
+        ballIndicator.addTelemetry(telemetry);
         telemetry.addData("Loop time (ms)", "%.1f  (avg %.1f, %.0f Hz)", loopMs, loopMsAvg,
                 loopMsAvg > 0 ? 1000.0 / loopMsAvg : 0);
         telemetry.addData("Alliance", alliance);
-        telemetry.addData("Turret", isHoming() ? "HOMING (gamepad2 circle = cancel)"
-                : (turretLocked ? "LOCKED (gamepad2 dpad up to unlock)" : "auto-aim"));
+        telemetry.addData("Turret", isHoming() ? "HOMING (gamepad2 circle = cancel)" : "auto-aim");
         telemetry.addData("Homing state", homing);
         if (isHoming()) {
             long homingMs = System.currentTimeMillis() - homingStartMs;
@@ -481,8 +479,6 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         telemetry.addData("Shooter target / actual", "%.0f / %.0f", shooterTarget, velocity);
         telemetry.addData("Blocker", blockerOpen ? "OPEN" : "BLOCKING");
         telemetry.addData("Shooting", shooting ? "YES" : "no");
-        // ballIndicator.update();
-        // ballIndicator.addTelemetry(telemetry);
         telemetry.update();
     }
 
@@ -821,6 +817,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
 
     @Override
     public void stop() {
+        if (ballIndicator != null) ballIndicator.stop();
         turret.stop();
         shooter.setPower(0);
         intake.setPower(0);
