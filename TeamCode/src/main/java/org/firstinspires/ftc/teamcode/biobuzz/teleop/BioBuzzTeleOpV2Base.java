@@ -29,7 +29,7 @@ import java.util.List;
  * gamepad2: the flywheel ALWAYS runs (hub PIDF at the distance regression target) from the moment the OpMode starts,
  *           right trigger (hold) = SHOOT: opens the blocker and runs intake + transfer at PIDF_INTAKE_TRANSFER_POWER,
  *           right bumper = intake + transfer (blocker stays closed),
- *           left bumper = intake only, cross = reverse both, triangle (hold) = open blocker,
+ *           left bumper = intake + transfer reversed at full power, cross = reverse both, triangle (hold) = open blocker,
  *           circle = RE-HOME the turret on the magnet switch (see HOMING below; circle again = cancel),
  *           options = toggle primary/secondary goal (ignored when the alliance auto-picks by y),
  *           dpad left/right = turret trim (tap = one step, hold = continuous),
@@ -404,6 +404,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             transferPower = PIDF_INTAKE_TRANSFER_POWER;
         } else if (gamepad2.left_bumper) {
             intakePower = INTAKE_IN_POWER;
+            transferPower = -1.0; // run transfer backwards full power while intaking
         } else if (gamepad2.right_bumper) {
             intakePower = INTAKE_IN_POWER;
             transferPower = TRANSFER_IN_POWER;
