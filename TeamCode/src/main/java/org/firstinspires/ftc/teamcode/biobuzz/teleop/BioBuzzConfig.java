@@ -77,11 +77,13 @@ public final class BioBuzzConfig {
      * 2026-12-03: set back to 35 by the user.
      * 2026-12-04: user measured the switch at -7.4 with the Hand Finder (front = 90 frame).
      * 2026-12-04: teleop "Edge by encoder" home #1 = -5.61 (hit at 103 deg/s CW, lurching creep).
-     * 2026-12-04: after the creep fix (30 deg/s, midpoint edge): -9.13, -8.49, -9.13 -> average -8.92 (CURRENT VALUE).
+     * 2026-12-04: after the creep fix (30 deg/s, midpoint edge): -9.13, -8.49, -9.13 -> average -8.92 (OLD turret).
+     * 2026-12-13: turret SWAPPED (new hardware): Hand Finder "PASTE THIS" = 172 (CURRENT VALUE). Hand-turned, so expect
+     *             ~1 deg vs the motor-driven homing: refine with "Turret Magnet Auto Finder" HOMES.
      * Used by the teleop's gamepad2 circle homing. Any +-360 equivalent works (the turret is infinite).
      */
     // Measured with TURRET_TICKS_PER_DEGREE = 1.5585 (gear math). If ticks/deg ever changes, this must be re-measured.
-    public static final double TURRET_LIMIT_ANGLE_DEG = -8.92;
+    public static final double TURRET_LIMIT_ANGLE_DEG = 172.0;
     /**
      * 2026-12-07 two-edge homing: after the clockwise hit on the left edge, the button homing crosses the magnet, comes
      * back COUNTER-clockwise onto the right edge, and uses the middle of the two hits. Gear slop and switch delay push the
@@ -143,6 +145,14 @@ public final class BioBuzzConfig {
     public static final double TURRET_HOME_KS = 0.34;
     /** Creep power = TURRET_HOME_KS + this x (creep speed - actual speed). TUNE */
     public static final double TURRET_HOME_CREEP_KP = 0.004;
+    /**
+     * Creep stall escape (2026-12-13, "homing sometimes gets stuck at the magnet"): the creep tops out at ~0.39 power, which
+     * can't break static friction at a tight spot / right after the CROSSING -> RETURN reversal, and homing never gives
+     * up, so it sat there forever. While the turret is stalled (slower than TURRET_HOME_STALL_SPEED_DEG_PER_SEC) the creep
+     * adds a push that grows this much per second, up to TURRET_HOME_CREEP_MAX_BOOST; once moving it fades out (2x as fast).
+     */
+    public static final double TURRET_HOME_CREEP_BOOST_PER_SEC = 0.5;
+    public static final double TURRET_HOME_CREEP_MAX_BOOST = 0.3;
     /** Speed loop: power change per second per deg/s of speed error. Also pushes through friction stalls. TUNE */
     public static final double TURRET_HOME_SPEED_GAIN = 0.005;
     /** Clockwise seeks start slowing to the creep this many degrees before where the edge should be. */
@@ -219,7 +229,7 @@ public final class BioBuzzConfig {
     // ================= PIDF =================
     // The hub's velocity PIDF holds the shooter at the target (PIDFShooter). F is used as-is, no voltage scaling.
     // Tune with "Shooter Graph Test".
-    public static final double SHOOTER_P = 120, SHOOTER_I = 0, SHOOTER_D = 0, SHOOTER_F = 11.6; // 2026-12-04 Shooter Graph Test (was P 180, F 13; before P 150, F 12.3)
+    public static final double SHOOTER_P = 150, SHOOTER_I = 0, SHOOTER_D = 0, SHOOTER_F = 12; // 2026-12-13 P 150 (user; 150-260 gave the same dip). Was P 260 (2026-12-12), P 120 / F 11.6, P 180 / F 13
 
     /** Added to SHOOTER_FIXED_VELOCITY in every teleop / auto (0 = target stays SHOOTER_FIXED_VELOCITY). */
     public static final double PIDF_VELOCITY_OFFSET = 0;

@@ -29,7 +29,7 @@ import java.util.List;
  * gamepad2: the flywheel ALWAYS runs (hub PIDF at the distance regression target) from the moment the OpMode starts,
  *           right trigger (hold) = SHOOT: opens the blocker and runs intake + transfer at PIDF_INTAKE_TRANSFER_POWER,
  *           right bumper = intake + transfer (blocker stays closed),
- *           left bumper = intake at 0.85 + transfer reversed at full power, cross = reverse both, triangle (hold) = open blocker,
+ *           left bumper = intake only, cross = reverse both, triangle (hold) = open blocker,
  *           circle = RE-HOME the turret on the magnet switch (see HOMING below; circle again = cancel),
  *           options = toggle primary/secondary goal (ignored when the alliance auto-picks by y),
  *           dpad left/right = turret trim (tap = one step, hold = continuous),
@@ -91,6 +91,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     private double lapStartDeg;               // FAST_SEEK: angle where the current full turn started
     private double seekStepDeg = TURRET_HOME_SEEK_STEP_DEG; // max deg per loop while sweeping (shrinks each empty turn)
     private double seekPower;                 // speed-loop output for the clockwise seeks (always >= 0)
+    private double creepBoost;                // creep stall escape (TURRET_HOME_CREEP_BOOST_PER_SEC)
     private boolean seekWasFast;
     private int prevSeekTicks;                // SEEKING: motor ticks last loop (magnet still clear), for the midpoint edge
     private double backoffPower = TURRET_HOME_BACKOFF_POWER;
@@ -403,8 +404,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
             intakePower = PIDF_INTAKE_TRANSFER_POWER;
             transferPower = PIDF_INTAKE_TRANSFER_POWER;
         } else if (gamepad2.left_bumper) {
-            intakePower = 0.85;
-            transferPower = -1.0; // run transfer backwards full power while intaking
+            intakePower = INTAKE_IN_POWER; // intake only, transfer off
         } else if (gamepad2.right_bumper) {
             intakePower = INTAKE_IN_POWER;
             transferPower = TRANSFER_IN_POWER;
@@ -512,6 +512,7 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
         backoffRefTicks = Integer.MIN_VALUE;
         backoffPower = TURRET_HOME_BACKOFF_POWER;
         seekPower = 0;
+        creepBoost = 0;
         double angle = turret.getAngle();
         double toStage = (leftEdgeRefDeg() + TURRET_HOME_STAGE_DEG - angle) % 360.0; // shortest way there
         if (toStage > 180) toStage -= 360;
@@ -704,8 +705,12 @@ public abstract class BioBuzzTeleOpV2Base extends OpMode {
     /** Creep at TURRET_HOME_CREEP_SPEED_DEG_PER_SEC. dir -1 = clockwise, +1 = counter-clockwise; ccwSpeed in deg/s. */
     private void creep(int dir, double ccwSpeed) {
         double target = Math.min(TURRET_HOME_CREEP_SPEED_DEG_PER_SEC, sweepSpeed());
-        seekPower = TURRET_HOME_KS + TURRET_HOME_CREEP_KP * (target - dir * ccwSpeed);
-        seekPower = Math.max(0, Math.min(TURRET_HOME_STAGE_POWER, seekPower));
+        // Stall escape: stuck = push harder a little at a time; moving again = fade the extra push back out.
+        boolean stalled = Math.abs(ccwSpeed) < TURRET_HOME_STALL_SPEED_DEG_PER_SEC;
+        creepBoost += (stalled ? 1 : -2) * TURRET_HOME_CREEP_BOOST_PER_SEC * loopDtAvg;
+        creepBoost = Math.max(0, Math.min(TURRET_HOME_CREEP_MAX_BOOST, creepBoost));
+        seekPower = TURRET_HOME_KS + TURRET_HOME_CREEP_KP * (target - dir * ccwSpeed) + creepBoost;
+        seekPower = Math.max(0, Math.min(TURRET_HOME_STAGE_POWER + creepBoost, seekPower));
         turretAnglePower(dir * seekPower);
     }
 

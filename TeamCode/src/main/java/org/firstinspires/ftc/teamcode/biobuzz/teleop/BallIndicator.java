@@ -27,6 +27,7 @@ public final class BallIndicator {
     private final Servo light;
     private final WriteCache lightCache = new WriteCache(-1);
 
+
     private boolean raw = false;          // last sensor read, already converted to "ball there"
     private long seenSinceNanos = -1;     // start of the current (dropout-filtered) detection, -1 = none
     private long lastSeenNanos = -1;      // last time the raw sensor said "ball there"
