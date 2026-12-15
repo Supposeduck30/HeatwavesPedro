@@ -24,7 +24,11 @@ public enum BioBuzzAlliance {
     //   BLUE x < 54: 93.83, 53.7 / 93.83, 86.3; x > 110: 76.88, 53.7 / 76.88, 86.3
     //   RED  x < 34: 67.12, 57.7 / 67.12, 87.3; x > 90: 50.17, 57.7 / 50.17, 87.3
     //          primary goal    secondary goal   start pose (x, y, heading deg)   park pose (x, y, heading deg)   vel regression A, B, C         start trim   reset pose (gamepad1 triangle)   relocalize pose (gamepad1 dpad up)   shoot far pose (left bumper)   shoot close pose (right bumper)
-    // vel regression 2026-12-04 (RegressionTest, x-zone goals): 0.0679384 d^2 + 0.533787 d + 1984.46931,
+    // vel regression 2026-12-14 (Regression Test, 4 balls per shot): 0.0274973 d^2 + 4.148464 d + 1889.38257
+    //   samples (distance in : velocity ticks/s), keep for future fits:
+    //     27.48:2020   33.49:2060   37.8:2100   46.5:2120   53.1:2200   57.97:2220
+    //   Desmos:  D = [27.48, 33.49, 37.8, 46.5, 53.1, 57.97]   V = [2020, 2060, 2100, 2120, 2200, 2220]
+    //   Old: 2026-12-04 (RegressionTest, x-zone goals) 0.0679384, 0.533787, 1984.46931,
     //   distance clamped below at MIN_REGRESSION_DISTANCE (BioBuzzConfig).
     //   Old: 2026-12-02 0.367879, -30.09651, 2679.07159; before that -0.251195, 36.6639, 177.5342.
     // Start pose = the Solo2 auto start SPOT (BioBuzzAutoSolo2Blue/Red START_X/Y), used by teleop when no auto ran first.
@@ -44,7 +48,7 @@ public enum BioBuzzAlliance {
     // 2026-12-09: RED secondary (y > 70) points x + 5 (middle 62.7, x < 35: 68.31, x > 82.76: 57.47). BLUE NOT changed.
     // 2026-12-11: BLUE secondary (y <= 70) points x - 5: middle 81.3, x < 61.24: 86.53, x > 109: 75.69 (= RED secondary rotated). RED NOT changed.
     //   (The 3 Tip v2 auto uses the same points: ShotSolver.AUTO_BLUE_BELOW_SPLIT_X_SHIFT = 0.)
-    BLUE(  144 - 57.7, 144 - 51.68,    144 - 57.7 - 5, 144 - (140 - 51.68),    86.7161, 133.9505, 270,     38.8, 31.5, 0,     0.0679384, 0.533787, 1984.46931,   0.0,
+    BLUE(  144 - 57.7, 144 - 51.68,    144 - 57.7 - 5, 144 - (140 - 51.68),    86.7161, 133.9505, 270,     38.8, 31.5, 0,     0.0274973, 4.148464, 1889.38257,   0.0,
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(144 - 7.49, 144 - 58.16, Math.toRadians(180)),
             new Pose(60.35, 7, Math.toRadians(90)),  new Pose(60.35, 137, Math.toRadians(270)),
@@ -55,7 +59,7 @@ public enum BioBuzzAlliance {
             //    limit        below y=70 goal (x, y)        above y=70 goal (x, y)
             144 - 82.76,  144 - 52.47 - 5, 144 - (140 - 51.87),   144 - 52.47, 144 - 51.87,
             144 - 35.0,   144 - 63.31 - 5, 144 - (140 - 51.68),   144 - 63.31, 144 - 51.68),
-    RED( 57.7, 51.68,   57.7 + 5, 140 - 51.68,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   0.0679384, 0.533787, 1984.46931,   0.0,
+    RED( 57.7, 51.68,   57.7 + 5, 140 - 51.68,  54.6158, 7.3815, 90,   144 - 38.8, 144 - 31.5, 180,   0.0274973, 4.148464, 1889.38257,   0.0,
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(7.49, 58.16, Math.toRadians(0)),
             new Pose(144 - 60.35, 144 - 7, Math.toRadians(270)),  new Pose(144 - 60.35, 144 - 137, Math.toRadians(90)),

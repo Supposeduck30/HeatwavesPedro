@@ -122,7 +122,7 @@ public final class BioBuzzConfig {
     /** Teleop homing first drives (by encoder, shortest way) to this far counter-clockwise of the magnet edge... */
     public static final double TURRET_HOME_STAGE_DEG = 12.0;
     /** ...at up to this power... */
-    public static final double TURRET_HOME_STAGE_POWER = 0.4; // 2026-12-08 slower (teammate 0.5, before 0.8)
+    public static final double TURRET_HOME_STAGE_POWER = 0.5; // 2026-12-14 more power, it was stopping short (was 0.4, before 0.8)
     /** ...and starts the clockwise seek once within this many degrees of it. */
     public static final double TURRET_HOME_STAGE_TOLERANCE_DEG = 5.0;
     /** Staging that hasn't settled after this long (stuck / bouncing) starts the seek from wherever it is. */
@@ -218,11 +218,11 @@ public final class BioBuzzConfig {
      */
     public static final double MIN_SHOOTER_VELOCITY = 1800;
     /**
-     * The regression never sees a distance closer than this (inches): closer in, the quadratic turns back UP (its
-     * bottom is ~40.9 in), so the target is held at the value for this distance. No clamp on the far side.
-     * = the closest regression sample (2026-12-02: 42.9 in -> 2070). Lower it after taking closer samples.
+     * The regression never sees a distance closer than this (inches): the target is held at the value for this
+     * distance instead of extrapolating below the data. No clamp on the far side.
+     * = the closest regression sample (2026-12-14: 27.48 in -> 2020). Lower it after taking closer samples.
      */
-    public static final double MIN_REGRESSION_DISTANCE = 42.9;
+    public static final double MIN_REGRESSION_DISTANCE = 27.48;
     /** Telemetry says READY when the flywheel is within this many ticks/s of the target. */
     public static final double SHOOTER_READY_TOLERANCE = 50;
 
