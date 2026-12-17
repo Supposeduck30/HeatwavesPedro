@@ -78,12 +78,14 @@ public final class BioBuzzConfig {
      * 2026-12-04: user measured the switch at -7.4 with the Hand Finder (front = 90 frame).
      * 2026-12-04: teleop "Edge by encoder" home #1 = -5.61 (hit at 103 deg/s CW, lurching creep).
      * 2026-12-04: after the creep fix (30 deg/s, midpoint edge): -9.13, -8.49, -9.13 -> average -8.92 (OLD turret).
-     * 2026-12-13: turret SWAPPED (new hardware): Hand Finder "PASTE THIS" = 172 (CURRENT VALUE). Hand-turned, so expect
+     * 2026-12-13: turret SWAPPED (new hardware): Hand Finder "PASTE THIS" = 172. Hand-turned, so expect
      *             ~1 deg vs the motor-driven homing: refine with "Turret Magnet Auto Finder" HOMES.
+     * 2026-12-15: "Turret Magnet Auto Finder" HOMES x5 (motor-driven, same as teleop homing): left edge 171.17..171.49,
+     *             avg 171.36, spread 0.32 deg (repeatable). Band ~9 deg wide. (CURRENT VALUE)
      * Used by the teleop's gamepad2 circle homing. Any +-360 equivalent works (the turret is infinite).
      */
     // Measured with TURRET_TICKS_PER_DEGREE = 1.5585 (gear math). If ticks/deg ever changes, this must be re-measured.
-    public static final double TURRET_LIMIT_ANGLE_DEG = 172.0;
+    public static final double TURRET_LIMIT_ANGLE_DEG = 171.36;
     /**
      * 2026-12-07 two-edge homing: after the clockwise hit on the left edge, the button homing crosses the magnet, comes
      * back COUNTER-clockwise onto the right edge, and uses the middle of the two hits. Gear slop and switch delay push the
@@ -91,12 +93,20 @@ public final class BioBuzzConfig {
      */
     public static final boolean TURRET_HOME_TWO_EDGE = true;
     /**
+     * 2026-12-15: button homing starts from whichever side of the magnet is closer: clockwise onto the LEFT edge (the
+     * original routine) or counter-clockwise onto the RIGHT edge (its mirror image). Two-edge homing hits both edges the
+     * same ways either way, so the band middle is the same; only the path is shorter (from straight forward = 90 it goes
+     * counter-clockwise: ~60 deg of driving and 1 reversal instead of ~93 deg through the magnet and 2 reversals).
+     * Only used when TURRET_MAGNET_CENTER_DEG is set (needed to know where the right edge is). false = always clockwise.
+     */
+    public static final boolean TURRET_HOME_CLOSEST_SIDE = true;
+    /**
      * Turret angle of the MIDDLE of the magnet band (front = 90 frame). NaN = not measured yet: two-edge homing still runs
      * and measures it, but homes on TURRET_LIMIT_ANGLE_DEG (left edge) and shows "Paste as TURRET_MAGNET_CENTER_DEG".
      * HOW TO MEASURE: home (circle), drive to a known spot, trim (dpad L/R) until the turret really points at the goal,
      * then paste the number the telemetry shows (it already subtracts the trim). Do it from 2-3 spots and average.
      */
-    public static final double TURRET_MAGNET_CENTER_DEG = Double.NaN;
+    public static final double TURRET_MAGNET_CENTER_DEG = 166.87; // 2026-12-15 Auto Finder HOMES x5: 166.68..167.00 (spread 0.32)
     /** Two-edge homing: crossing the magnet clockwise for more than this and still on it = give up on the 2nd edge. */
     public static final double TURRET_HOME_CROSS_MAX_DEG = 30.0;
     /**

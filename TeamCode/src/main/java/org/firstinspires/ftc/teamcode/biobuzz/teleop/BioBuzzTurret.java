@@ -29,6 +29,13 @@ import com.qualcomm.robotcore.util.Range;
 public class BioBuzzTurret {
 
     private final DcMotorEx motor;
+    /**
+     * Loop time: each setPower is its own hub message (~1-2 ms). Power changes smaller than this are not re-sent
+     * (holding still in the deadband = no writes at all). Every turret write, teleop homing included, goes through
+     * {@link #writeMotorPower} so this cache always knows what the motor really has.
+     */
+    private static final double POWER_WRITE_TOLERANCE = 0.003;
+    private final WriteCache powerCache = new WriteCache(POWER_WRITE_TOLERANCE);
     private final BioBuzzAlliance alliance;
 
     /** Fractional, so a re-home isn't rounded to a whole tick (1 tick = ~0.65 deg). */
@@ -182,7 +189,7 @@ public class BioBuzzTurret {
         encoderOffsetTicks = -motor.getCurrentPosition();
         targetAngleDeg = TURRET_START_ANGLE_DEG;
         previousAngleDeg = getAngle();
-        motor.setPower(0);
+        writeMotorPower(0);
     }
 
 //    // ================= LIMIT SWITCH / HOMING =================
@@ -449,7 +456,7 @@ public class BioBuzzTurret {
             power = Math.signum(error) * TURRET_MIN_POWER;
         }
 
-        motor.setPower(TURRET_POWER_SIGN * Range.clip(power, -TURRET_MAX_POWER, TURRET_MAX_POWER));
+        writeMotorPower(TURRET_POWER_SIGN * Range.clip(power, -TURRET_MAX_POWER, TURRET_MAX_POWER));
         previousAngleDeg = current;
     }
 
@@ -483,7 +490,13 @@ public class BioBuzzTurret {
 
     public void stop() {
 //        cancelHoming();
-        motor.setPower(0);
+        powerCache.reset(); // stop is always sent
+        writeMotorPower(0);
+    }
+
+    /** Raw motor power (TURRET_POWER_SIGN already applied by the caller), sent only if it changed. */
+    public void writeMotorPower(double motorPower) {
+        if (powerCache.changed(motorPower)) motor.setPower(motorPower);
     }
 
     private static double normalize180(double deg) {
