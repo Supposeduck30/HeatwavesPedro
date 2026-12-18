@@ -66,10 +66,18 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
 
     /** Preload: always spin up at least this long before the first shot, even if the flywheel reads ready. */
     private static final double PRELOAD_MIN_SPINUP_SEC = 1.0;
+    /** Preload: shoot after this long even if the flywheel never reads ready (was the shared 4.0 s). */
+    private static final double PRELOAD_SPINUP_TIMEOUT_SEC = 2.0;
     /** How long the blocker stays open and the feed runs. */
     private static final double SHOOT_SEC = 1.5;
     /** Flower 1: shoot while still intaking from the flower, so balls keep coming in: a bit longer. */
     private static final double FLOWER1_SHOOT_SEC = 2.0;
+    /** movetoflower2: lower the flower once the robot is this close to the path's end. TUNE */
+    private static final double FLOWER2_LOWER_AT_IN = 20.0;
+    /** Time the flower servo needs to get all the way down (no sensor, so a timer). TUNE */
+    private static final double FLOWER_DOWN_SEC = 0.3;
+    /** Flower servo UP position (this auto only; teleop still uses BioBuzzConfig.FLOWER_REST = 0.0). Down = FLOWER_ACTIVE. */
+    private static final double AUTO_FLOWER_REST = 0.2;
 
     private static final double STOPPED_SPEED_IN_PER_SEC = 2.0;
     private static final double STOPPED_TURN_RAD_PER_SEC = 0.3;
@@ -91,8 +99,10 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
         final String name;
         final Path path;
         final double timeoutSec;
-        boolean flowerDown, flowerDownAtEnd, intake, shoot, driveAllTheWay;
+        boolean flowerDown, flowerDownAtEnd, intake, shoot, driveAllTheWay, noSpinupWait;
         double flowerUpDelaySec, intakeStartSec, dwellSec, velocityBoost, maxPower = 1.0, shootSec = SHOOT_SEC;
+        double flowerDownNearIn;   // > 0: lower the flower this close to the end, and don't move on until it's down
+        double stuckSec;           // > 0: if the robot stands still this long on the path, go on to the next one
         Check check = Check.NONE;
 
         Leg(String name, Path path, double timeoutSec) {
@@ -103,6 +113,8 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
 
         Leg flowerDown()                 { flowerDown = true; return this; }
         Leg flowerDownAtEnd()            { flowerDownAtEnd = true; return this; }
+        /** Lower the flower near the end of the path; the next path waits until it has had time to get down. */
+        Leg flowerDownNear(double in)    { flowerDownNearIn = in; return this; }
         Leg flowerUpAfter(double sec)    { flowerUpDelaySec = sec; return this; }
         /** Intake on for the whole path, and drive all the way in. */
         Leg intake()                     { intake = true; driveAllTheWay = true; return this; }
@@ -110,13 +122,16 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
         Leg intakeStart(double sec)      { intakeStartSec = sec; return this; }
         Leg dwell(double sec)            { dwellSec = sec; return this; }
         Leg shoot()                      { shoot = true; return this; }
+        /** Shoot as soon as the robot has stopped: skip the wait for flywheel at speed + turret aimed. */
+        Leg noSpinupWait()               { noSpinupWait = true; return this; }
         Leg shootFor(double sec)         { shoot = true; shootSec = sec; return this; }
         Leg boost(double ticksPerSec)    { velocityBoost = ticksPerSec; return this; }
         Leg maxPower(double p)           { maxPower = p; return this; }
+        Leg continueIfStuck(double sec)  { stuckSec = sec; return this; }
         Leg check(Check c)               { check = c; return this; }
     }
 
-    private enum State { PRELOAD_SPINUP, PRELOAD_SHOOT, DRIVE, DWELL, SETTLE, CHECK, SHOT_SPINUP, SHOOT, DONE }
+    private enum State { PRELOAD_SPINUP, PRELOAD_SHOOT, DRIVE, DWELL, FLOWER_WAIT, SETTLE, CHECK, SHOT_SPINUP, SHOOT, DONE }
 
     private final boolean blue;
     private final BioBuzzAlliance alliance;
@@ -154,7 +169,9 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
     private boolean pathArrived = false;
     private boolean intakeOn = false, flowerDown = false;
     private long flowerUpAtNs = -1;   // delayed flower lift (-1 = none pending)
+    private long flowerDownSinceNs = -1; // when the flower was last sent down (-1 = it's up)
     private long intakeOffAtNs = -1;  // intakeStart: turn the intake off at this time (-1 = none pending)
+    private long stoppedSinceNs = -1; // continueIfStuck: when the robot last came to a stop on this path (-1 = moving)
     private int volleys = 0;
     private String forced = "none";
     private boolean started = false;
@@ -194,7 +211,7 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
                 new PIDFCoefficients(SHOOTER_P, SHOOTER_I, SHOOTER_D, SHOOTER_F));
 
         writeBlocker(BLOCKER_BLOCK);
-        writeFlower(FLOWER_REST);
+        writeFlower(AUTO_FLOWER_REST);
 
         turret = new BioBuzzTurret(hardwareMap, alliance); // assumes it points straight forward now
         solver = new ShotSolver(alliance);
@@ -270,7 +287,7 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
             case PRELOAD_SPINUP:
                 trackReady(ready, now);
                 if ((t >= PRELOAD_MIN_SPINUP_SEC && readyFor(now) >= PIDF_AUTO_READY_HOLD_SEC)
-                        || t >= PIDF_AUTO_SPIN_UP_TIMEOUT_SEC) {
+                        || t >= PRELOAD_SPINUP_TIMEOUT_SEC) {
                     startFeed();
                     setState(State.PRELOAD_SHOOT);
                 }
@@ -285,17 +302,25 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
                 break;
 
             case DRIVE:
-                driveStep(pose, now);
+                driveStep(pose, now, stopped);
                 break;
 
             case DWELL:
                 if (t >= route[index].dwellSec) afterDwell();
                 break;
 
+            case FLOWER_WAIT:
+                // Holding the end point until the flower has had time to get all the way down.
+                if ((now - flowerDownSinceNs) / 1e9 >= FLOWER_DOWN_SEC) nextLeg();
+                break;
+
             case SETTLE:
                 // No shooting (or looking) while moving: wait until the robot has actually stopped on the point.
                 if (stopped || t >= SETTLE_TIMEOUT_SEC) {
-                    if (route[index].check == Check.NONE) {
+                    if (route[index].check == Check.NONE && route[index].noSpinupWait) {
+                        startFeed(); // shoot as soon as it has stopped, don't wait for flywheel/turret "ready"
+                        setState(State.SHOOT);
+                    } else if (route[index].check == Check.NONE) {
                         setState(State.SHOT_SPINUP);
                     } else {
                         detector.reset();
@@ -396,16 +421,23 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
         }
     }
 
-    private void driveStep(Pose pose, long now) {
+    private void driveStep(Pose pose, long now, boolean stopped) {
         Leg leg = route[index];
         double t = (now - stateStartNs) / 1e9;
         double toEnd = distanceToEnd(pose);
+        if (leg.flowerDownNearIn > 0 && !flowerDown && toEnd <= leg.flowerDownNearIn) setFlower(true);
         if (toEnd <= closestIn - STALL_PROGRESS_IN) {
             closestIn = toEnd;
             progressNs = now;
         }
         boolean arrived = leg.driveAllTheWay ? !follower.isBusy() : follower.atParametricEnd();
         boolean stuck = (now - progressNs) / 1e9 >= STALL_SEC || t >= leg.timeoutSec;
+        if (leg.stuckSec > 0) {
+            // Standing still this long (e.g. pushed up against the wall / balls): give up and go on.
+            if (!stopped) stoppedSinceNs = -1;
+            else if (stoppedSinceNs < 0) stoppedSinceNs = now;
+            if (stoppedSinceNs >= 0 && (now - stoppedSinceNs) / 1e9 >= leg.stuckSec) stuck = true;
+        }
         if (t < MIN_DRIVE_SEC || !(arrived || stuck)) return;
 
         if (!arrived) {
@@ -418,6 +450,13 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
             follower.hold(arrived ? leg.path.endPose() : pose);
         }
         if (leg.flowerDownAtEnd) setFlower(true);
+        if (leg.flowerDownNearIn > 0) {
+            // Flower must be down before the next path: lower it now if it never got close enough, then wait.
+            if (!flowerDown) setFlower(true);
+            follower.hold(arrived ? leg.path.endPose() : pose);
+            setState(State.FLOWER_WAIT);
+            return;
+        }
         if (leg.dwellSec > 0) setState(State.DWELL);
         else afterDwell();
     }
@@ -444,9 +483,11 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
     // ================= ROUTES =================
     private void buildRoutes() {
         goodRoute = new Leg[]{
-                new Leg("intakepreset", paths.intakepreset, 7.0).intake().dwell(0.3).maxPower(0.25),
+                new Leg("intakepreset", paths.intakepreset, 7.0).intake().dwell(0.3).maxPower(0.25)
+                        .continueIfStuck(2.0),
                 new Leg("checktip1", paths.checktip1, 5.0).intakeStart(1.5).check(Check.TIP1),
-                new Leg("shootpreset", paths.shootpreset, 5.0).flowerDownAtEnd().boost(30).shoot(),
+                // noSpinupWait 2026-12-17: it sat ~3 s at the spot waiting for "ready" (spin-up timeout) before shooting.
+                new Leg("shootpreset", paths.shootpreset, 5.0).flowerDownAtEnd().boost(30).shoot().noSpinupWait(),
                 new Leg("intakeandshootflower1", paths.intakeandshootflower1, 2.5)
                         .flowerDown().intake().dwell(0.5).shootFor(FLOWER1_SHOOT_SEC),
                 new Leg("movetopartnerpreset", paths.movetopartnerpreset, 2.0),
@@ -464,19 +505,19 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
                 new Leg("intakepartnerpreset", paths.fail1Intakepartnerpreset, 4.0).intake().dwell(0.3),
                 new Leg("checktipandshootpartnerpreset", paths.fail1Checktipandshootpartnerpreset, 4.0)
                         .intakeStart(1.5).shoot().check(Check.SHOOT_IF_NOT_TIPPED),
-                new Leg("movetoflower2", paths.fail1Movetoflower2, 5.0),
+                new Leg("movetoflower2", paths.fail1Movetoflower2, 5.0).flowerDownNear(FLOWER2_LOWER_AT_IN),
                 new Leg("intakeflower2", paths.fail1Intakeflower2, 2.5).flowerDown().intake().dwell(1.0),
                 new Leg("shootflower2", paths.fail1Shootflower2, 5.0).flowerUpAfter(1.0).intakeStart(1.5).shoot(),
                 new Leg("park", paths.fail1Park, 4.0)
         };
         bothTipsFailedRoute = new Leg[]{
-                new Leg("moveflower2", paths.bothMoveflower2, 5.0),
+                new Leg("moveflower2", paths.bothMoveflower2, 5.0).flowerDownNear(FLOWER2_LOWER_AT_IN),
                 new Leg("intakeflower2", paths.bothIntakeflower2, 2.5).flowerDown().intake().dwell(1.0),
                 new Leg("shootflower2", paths.bothShootflower2, 6.0).flowerUpAfter(1.0).intakeStart(1.5).shoot(),
                 new Leg("park", paths.bothPark, 4.0)
         };
         secondTipFailedRoute = new Leg[]{
-                new Leg("movetoflower2", paths.fail2Movetoflower2, 5.0),
+                new Leg("movetoflower2", paths.fail2Movetoflower2, 5.0).flowerDownNear(FLOWER2_LOWER_AT_IN),
                 new Leg("intakeflower2", paths.fail2Intakeflower2, 2.5).flowerDown().intake().dwell(1.0),
                 new Leg("shootflower2", paths.fail2Shootflower2, 5.0).flowerUpAfter(1.0).intakeStart(1.5).shoot(),
                 new Leg("park", paths.fail2Park, 4.0)
@@ -490,6 +531,7 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
         setState(State.DRIVE);
         progressNs = stateStartNs;
         closestIn = distanceToEnd(follower.pose());
+        stoppedSinceNs = -1;
         powerLimiter.scale = leg.maxPower;
         if (leg.flowerDown) {
             setFlower(true);
@@ -563,9 +605,11 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
     }
 
     private void setFlower(boolean down) {
+        if (down && !flowerDown) flowerDownSinceNs = System.nanoTime();
+        if (!down) flowerDownSinceNs = -1;
         flowerDown = down;
         flowerUpAtNs = -1;
-        writeFlower(down ? FLOWER_ACTIVE : FLOWER_REST);
+        writeFlower(down ? FLOWER_ACTIVE : AUTO_FLOWER_REST);
     }
 
     /** Shoot: blocker open, intake + transfer feed. */

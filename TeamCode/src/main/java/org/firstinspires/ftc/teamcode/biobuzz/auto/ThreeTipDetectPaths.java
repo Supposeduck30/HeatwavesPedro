@@ -4,6 +4,7 @@ import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import com.pedropathing.paths.interpolator.Interpolator;
 
 /**
  * Paths for the 3 Tip Detect autos, one section per branch, from the LL_*.pp.json files (2026-12-16). The numbers are
@@ -14,8 +15,17 @@ import com.pedropathing.paths.Path;
  *   first tip failed  : at checktip1's end
  *   second tip failed : at checktip2's end
  *   both tips failed  : at the end of the first-failed branch's checktipandshootpartnerpreset
+ *
+ * shootpreset passes the HIVE WALL (x = 45, along about y 53-92; the robot hit it), 2026-12-17: it turns 180 deg, and
+ * used to turn over the whole path, so it went past the wall at a diagonal, about 3-4 in wider. Now it turns in the
+ * first / last 20% of the path (before / after the wall) and passes the wall square to the field, about 1 in further
+ * right than before. Simulated (robot 16.4 x 16 in incl. intake): about 4 in further from the wall than the old path
+ * AND about 1 in further from the middle line (x = 72). Only shootpreset is changed.
  */
 class ThreeTipDetectPaths {
+
+    /** Crossings: the 180 deg turn is done in the first TURN_END and after TURN_RESUME of the path (path fraction). */
+    private static final double TURN_END = 0.2, TURN_RESUME = 0.8;
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private final boolean blue;
@@ -41,12 +51,12 @@ class ThreeTipDetectPaths {
 
         // ================= BOTH TIPS DETECTED =================
         start = pose(56, 8, 180);
-        Pose intakepresetEnd          = pose(9.0074, 7.5956, 180);
+        Pose intakepresetEnd          = pose(11.5074, 7.5956, 180);     // 2026-12-17: x +1.5, then +1 (was 9.0074)
         Pose checktip1End             = pose(58.8866, 16.3187, 90);
         Pose shootpresetEnd           = pose(58.423, 125.2546, 270);
-        Pose flower1End               = pose(46.7136, 125.6833, 90);
+        Pose flower1End               = pose(53.7136, 130.1833, 90);    // 2026-12-17: x +7, y +4.5 (was 46.7136, 125.6833)
         Pose movetopartnerEnd         = pose(46.8874, 117.5651, 180);
-        Pose intakepartnerEnd         = pose(9.4966, 132.0473, 180);
+        Pose intakepartnerEnd         = pose(13.9966, 132.0473, 180);   // 2026-12-17: x +1.5, then +3 (was 9.4966)
         Pose checktip2End             = pose(58.2626, 125.1049, 270);
         Pose shootpartnerEnd          = pose(58.89, 16.32, 90);
         Pose intakeflower2End         = pose(13.645, 45.7965, 180);
@@ -55,7 +65,9 @@ class ThreeTipDetectPaths {
 
         intakepreset          = line(start, intakepresetEnd);
         checktip1             = line(intakepresetEnd, checktip1End);
-        shootpreset           = curve(checktip1End, point(68, 45), point(68, 98), shootpresetEnd);
+        // Past the hive wall facing 0 deg (turns 90 -> 0 first, 0 -> 270 last). Was curve(.., point(68, 45), point(68, 98), ..)
+        shootpreset           = crossing(checktip1End, 0, shootpresetEnd,
+                point(68, 42), point(67, 72), point(68, 102));
         intakeandshootflower1 = curve(shootpresetEnd, point(49, 112), flower1End);
         movetopartnerpreset   = line(flower1End, movetopartnerEnd);
         intakepartnerpreset   = curve(movetopartnerEnd, point(39.7245, 130.6843), intakepartnerEnd);
@@ -67,11 +79,11 @@ class ThreeTipDetectPaths {
 
         // ================= FIRST TIP FAILED =================
         Pose fail1Start               = pose(58.9, 16.32, 90);
-        Pose fail1Flower1End          = pose(47.4184, 126.1783, 90);
+        Pose fail1Flower1End          = pose(54.4184, 130.6783, 90);    // 2026-12-17: x +7, y +4.5 (was 47.4184, 126.1783)
         Pose fail1MovetopartnerEnd    = pose(47.8377, 117.8236, 180);
-        Pose fail1PartnerEnd          = pose(9.5, 132.05, 180);
+        Pose fail1PartnerEnd          = pose(14.0, 132.05, 180);        // 2026-12-17: x +1.5, then +3 (was 9.5)
         Pose fail1CheckEnd            = pose(58.26, 125.1, 270);
-        Pose fail1MovetoflowerEnd     = pose(20.5149, 46.8742, 180);
+        Pose fail1MovetoflowerEnd     = pose(23.5149, 46.8742, 180);    // 2026-12-17: x +3 (was 20.5149)
         Pose fail1IntakeflowerEnd     = pose(13.64, 45.8, 180);
         Pose fail1ShootflowerEnd      = pose(58.89, 16.32, 90);
         Pose fail1ParkEnd             = pose(12.68, 94.02, 90);
@@ -87,7 +99,7 @@ class ThreeTipDetectPaths {
 
         // ================= SECOND TIP FAILED =================
         Pose fail2Start               = pose(58.26, 125.1, 270);
-        Pose fail2MovetoflowerEnd     = pose(20.51, 46.87, 180);
+        Pose fail2MovetoflowerEnd     = pose(23.51, 46.87, 180);        // 2026-12-17: x +3 (was 20.51)
         Pose fail2IntakeflowerEnd     = pose(13.64, 45.8, 180);
         Pose fail2ShootflowerEnd      = pose(58.89, 16.32, 90);
         Pose fail2ParkEnd             = pose(12.68, 94.02, 90);
@@ -99,7 +111,7 @@ class ThreeTipDetectPaths {
 
         // ================= BOTH TIPS FAILED =================
         Pose bothStart                = pose(58.26, 125.1, 270);
-        Pose bothMoveflowerEnd        = pose(20.51, 46.87, 180);
+        Pose bothMoveflowerEnd        = pose(23.51, 46.87, 180);        // 2026-12-17: x +3 (was 20.51)
         Pose bothIntakeflowerEnd      = pose(13.64, 45.8, 180);
         Pose bothShootflowerEnd       = pose(58.26, 125.1, 0);
         Pose bothParkEnd              = pose(12.8019, 91.8504, 180);
@@ -121,6 +133,19 @@ class ThreeTipDetectPaths {
 
     private static Path curve(Pose from, Pose control1, Pose control2, Pose to) {
         return Paths.curve(from, control1, control2, to).linear(from, to);
+    }
+
+    /**
+     * A crossing under the hive: turn from the start heading to midHeadingDeg (RED) in the first TURN_END of the path,
+     * drive straight at that heading, then turn to the end heading after TURN_RESUME. Each turn is 90 deg, so the
+     * direction is never ambiguous.
+     */
+    private Path crossing(Pose from, double midHeadingDeg, Pose to, Pose c1, Pose c2, Pose c3) {
+        double mid = Math.toRadians(blue ? (midHeadingDeg + 180) % 360 : midHeadingDeg);
+        return Paths.curve(from, c1, c2, c3, to).heading(Interpolator.piecewise()
+                .until(TURN_END, Interpolator.linear(from.heading(), mid))
+                .until(TURN_RESUME, Interpolator.constant(mid))
+                .until(1.0, Interpolator.linear(mid, to.heading())));
     }
 
     /** A control point (its heading is not used). */
