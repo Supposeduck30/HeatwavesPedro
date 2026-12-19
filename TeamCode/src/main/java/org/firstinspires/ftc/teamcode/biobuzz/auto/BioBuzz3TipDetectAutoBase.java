@@ -488,6 +488,8 @@ public abstract class BioBuzz3TipDetectAutoBase extends OpMode {
                 new Leg("checktip1", paths.checktip1, 5.0).intakeStart(1.5).check(Check.TIP1),
                 // noSpinupWait 2026-12-17: it sat ~3 s at the spot waiting for "ready" (spin-up timeout) before shooting.
                 new Leg("shootpreset", paths.shootpreset, 5.0).flowerDownAtEnd().boost(30).shoot().noSpinupWait(),
+                // 2026-12-18: flowerDown keeps the flower down from shootpreset (a leg without it lifts the flower).
+                new Leg("movetoflower1", paths.movetoflower1, 3.0).flowerDown(),
                 new Leg("intakeandshootflower1", paths.intakeandshootflower1, 2.5)
                         .flowerDown().intake().dwell(0.5).shootFor(FLOWER1_SHOOT_SEC),
                 new Leg("movetopartnerpreset", paths.movetopartnerpreset, 2.0),
